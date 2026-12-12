@@ -73,21 +73,6 @@ jobs:
           if (@($scanResult.Candidates | Where-Object Id -eq '102').Count -ne 0) { throw 'Unrelated ag_dns.exe process included' }
           if (@($scanResult.Candidates | Where-Object Id -eq 'unrelated').Count -ne 0) { throw 'Unrelated DNS rule included' }
           if (@($scanResult.Warnings | Where-Object { $_ -match 'PID 101' }).Count -ne 1) { throw 'Expected process warning missing' }
-      - name: Download and verify Node runtimes
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $manifest = Get-Content release-manifest.json -Raw -Encoding UTF8 | ConvertFrom-Json
-          $runtimeDir = Join-Path $env:RUNNER_TEMP 'node-runtimes'
-          New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
-          foreach ($arch in @('x64')) {
-            $path = Join-Path $runtimeDir "node-win-$arch.exe"
-            Invoke-WebRequest "https://nodejs.org/dist/v24.21.0/win-$arch/node.exe" -OutFile $path
-            $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
-            $expected = $manifest.windows.$arch.node_sha256
-            if ($actual -ne $expected) { throw "Node $arch SHA-256 mismatch: $actual" }
-          }
-          "NODE_WIN_X64_EXE=$runtimeDir\node-win-x64.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Build and inspect unified Windows archive
         shell: pwsh
         run: |
@@ -104,14 +89,14 @@ jobs:
           foreach ($zip in $zips) {
             $tmp = Join-Path $env:RUNNER_TEMP $zip.BaseName
             Expand-Archive -LiteralPath $zip.FullName -DestinationPath $tmp
-            foreach ($req in @('Install.ps1', 'Conflicts.ps1', 'release-manifest.json', 'УСТАНОВИТЬ.vbs', 'oled-planet.jpg', 'LICENSE.txt', 'NOTICE.txt', 'ПРОЧИТАЙ МЕНЯ!.txt', 'localization/localize.cjs', 'localization/node_modules/acorn', 'runtime/node.exe', 'runtime/LICENSE.txt')) {
+            foreach ($req in @('Install.ps1', 'Conflicts.ps1', 'release-manifest.json', 'УСТАНОВИТЬ.exe', 'installer.ico', 'oled-planet.jpg', 'LICENSE.txt', 'NOTICE.txt', 'ПРОЧИТАЙ МЕНЯ!.txt', 'localization/localize.cjs', 'localization/node_modules/acorn/dist/acorn.js')) {
               if (-not (Test-Path -LiteralPath (Join-Path $tmp $req))) { throw "Missing $req in $($zip.Name)" }
             }
+            if (Test-Path -LiteralPath (Join-Path $tmp 'runtime/node.exe')) { throw "Unexpected bloated runtime/node.exe in $($zip.Name)" }
+            node --check (Join-Path $tmp 'localization/localize.cjs')
+            if ($LASTEXITCODE -ne 0) { throw "localize.cjs syntax check failed in $($zip.Name)" }
             $bundledManifestHash = (Get-FileHash -LiteralPath (Join-Path $tmp 'release-manifest.json')).Hash
             if ($bundledManifestHash -ne (Get-FileHash -LiteralPath 'release-manifest.json').Hash) { throw "Manifest mismatch in $($zip.Name)" }
-            $arch = if ($zip.Name -like '*-arm64.zip') { 'arm64' } else { 'x64' }
-            $hash = (Get-FileHash -LiteralPath (Join-Path $tmp 'runtime/node.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($hash -ne $manifest.windows.$arch.node_sha256) { throw "Wrong Node runtime in $($zip.Name)" }
           }
       - uses: actions/upload-artifact@v4
         with:

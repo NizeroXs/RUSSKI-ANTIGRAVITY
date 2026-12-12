@@ -203,9 +203,9 @@ function Invoke-ConflictScan([string]$TargetAppPath, [bool]$AdminFlag, [string[]
     # 3. Windows Services pointing strictly to known ag_dns.exe paths
     try {
         $svcs = if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
-            Get-CimInstance Win32_Service -ErrorAction SilentlyContinue
+            Get-CimInstance Win32_Service -Filter "PathName LIKE '%ag_dns%'" -ErrorAction SilentlyContinue
         } else {
-            Get-WmiObject Win32_Service -ErrorAction SilentlyContinue
+            Get-WmiObject Win32_Service -Filter "PathName LIKE '%ag_dns%'" -ErrorAction SilentlyContinue
         }
         foreach ($svc in @($svcs)) {
             if (!$svc -or -not ($svc.PSObject.Properties['PathName']) -or [string]::IsNullOrWhiteSpace($svc.PathName)) { continue }
@@ -217,18 +217,23 @@ function Invoke-ConflictScan([string]$TargetAppPath, [bool]$AdminFlag, [string[]
         }
     } catch {}
 
-    # 4. Known NRPT DNS rules
-    if (Get-Command Get-DnsClientNrptRule -ErrorAction SilentlyContinue) {
-        try {
-            foreach ($rule in @(Get-DnsClientNrptRule -ErrorAction Stop)) {
-                $domains = @($rule.Namespace | ForEach-Object { [string]$_ })
-                if ($rule.Comment -in $NrptComments -and $domains.Count -eq 1 -and $domains[0] -in $DomainsToCheck) {
-                    $label = "DNS-правило NRPT: $($domains[0]) ($($rule.Comment))"
-                    & $addCand 'nrpt' ([string]$rule.Name) $label (Rule-Snapshot $rule) $true
+    # 4. Known NRPT DNS rules (avoid loading heavy DnsClient module if registry has no NRPT policies, unless mocked)
+    $nrptReg = 'HKLM:\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig'
+    $nrptHasReg = (Test-Path -LiteralPath $nrptReg) -and (@(Get-ChildItem -LiteralPath $nrptReg -ErrorAction SilentlyContinue).Count -gt 0)
+    $nrptMocked = (Test-Path 'Function:\Get-DnsClientNrptRule')
+    if ($nrptHasReg -or $nrptMocked) {
+        if (Get-Command Get-DnsClientNrptRule -ErrorAction SilentlyContinue) {
+            try {
+                foreach ($rule in @(Get-DnsClientNrptRule -ErrorAction Stop)) {
+                    $domains = @($rule.Namespace | ForEach-Object { [string]$_ })
+                    if ($rule.Comment -in $NrptComments -and $domains.Count -eq 1 -and $domains[0] -in $DomainsToCheck) {
+                        $label = "DNS-правило NRPT: $($domains[0]) ($($rule.Comment))"
+                        & $addCand 'nrpt' ([string]$rule.Name) $label (Rule-Snapshot $rule) $true
+                    }
                 }
-            }
-        } catch { [void]$scanWarnings.Add('Не удалось проверить DNS-правила. Запустите проверку от имени администратора.') }
-    } else { [void]$scanWarnings.Add('Проверка DNS-правил недоступна.') }
+            } catch { [void]$scanWarnings.Add('Не удалось проверить DNS-правила. Запустите проверку от имени администратора.') }
+        } else { [void]$scanWarnings.Add('Проверка DNS-правил недоступна.') }
+    }
 
     # 5. Proxy environment variables
     foreach ($scopeInfo in @(
@@ -743,6 +748,15 @@ $statusDotColor = '#64D2FF'
 
 $reader = New-Object System.Xml.XmlNodeReader $xaml
 $win = [Windows.Markup.XamlReader]::Load($reader)
+try {
+    $icoCand = Join-Path $PSScriptRoot 'installer.ico'
+    if (!(Test-Path -LiteralPath $icoCand -PathType Leaf)) {
+        $icoCand = Join-Path (Split-Path -Parent $PSScriptRoot) 'assets\installer.ico'
+    }
+    if (Test-Path -LiteralPath $icoCand -PathType Leaf) {
+        $win.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([Uri]$icoCand)
+    }
+} catch {}
 
 $SceneImg = $win.FindName('SceneImg'); $SceneImg.Source = $sceneBmp
 $DragSurface = $win.FindName('DragSurface')
@@ -826,17 +840,20 @@ $script:ScanTimer.Add_Tick({
         $showElevate = (-not $isAdmin -and @($items | Where-Object { $_.NeedsAdmin }).Count -gt 0)
         $ElevateBtn.Visibility = if ($showElevate) { 'Visible' } else { 'Collapsed' }
 
+        $okDotBrush = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromRgb(48, 209, 88)); $okDotBrush.Freeze()
+        $warnDotBrush = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromRgb(255, 159, 10)); $warnDotBrush.Freeze()
+        $itemBrush = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromRgb(242, 248, 255)); $itemBrush.Freeze()
         if ($items.Count -eq 0) {
             $EmptyHint.Visibility = 'Visible'
             $SelectAllBtn.IsEnabled = $false
             $ApplyBtn.IsEnabled = $false
-            $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#30D158')
+            $StatusDot.Fill = $okDotBrush
             $msgText = 'Известные следы прошлых патчеров и DNS-патчей не найдены.'
         } else {
             $EmptyHint.Visibility = 'Collapsed'
             $SelectAllBtn.IsEnabled = $true
             $ApplyBtn.IsEnabled = $true
-            $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#FF9F0A')
+            $StatusDot.Fill = $warnDotBrush
             $msgText = if ($AutoSelect) {
                 "Найдено компонентов: $($items.Count). Доступные проверенные элементы отмечены — проверьте список и подтвердите удаление."
             } else {
@@ -851,7 +868,7 @@ $script:ScanTimer.Add_Tick({
                 $cb.IsChecked = [bool]($AutoSelect -and $item.Kind -ne 'process-unverified' -and ($isAdmin -or -not $item.NeedsAdmin))
                 $tb = New-Object System.Windows.Controls.TextBlock
                 $tb.Text = ($item.Label + $suffix)
-                $tb.Foreground = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#F2F8FF')
+                $tb.Foreground = $itemBrush
                 $cb.Content = $tb
                 [void]$ItemsHost.Children.Add($cb)
                 [void]$checkBoxes.Add($cb)

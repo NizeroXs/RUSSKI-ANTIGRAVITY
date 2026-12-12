@@ -3172,7 +3172,7 @@
   "You need more AI Credits to send messages. To continue using this model now, purchase more AI Credits.": "Для отправки сообщений нужно больше кредитов ИИ. Чтобы продолжить использовать эту модель сейчас, купите дополнительные кредиты ИИ.",
   "Your quota for this model has been reached. Switch to another available model to continue.": "Квота для этой модели исчерпана. Переключитесь на другую доступную модель, чтобы продолжить.",
   "Controls whether terminal commands require your approval before running. Note: A change to this setting will only apply to new messages sent to the agent. In-progress responses will use the previous setting value.": "Определяет, нужно ли подтверждать запуск команд в терминале. Примечание: изменение этой настройки применится только к новым сообщениям агенту; текущие ответы используют прежнее значение.",
-  "<1K users": "<1 тыс. пользователей",
+  "<1K users": "<1 К пользователей",
   "Show less": "Свернуть",
   "File Viewer": "Просмотр файла",
   "Virtual File Viewer": "Просмотр виртуального файла",

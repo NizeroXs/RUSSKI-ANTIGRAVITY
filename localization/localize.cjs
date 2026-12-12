@@ -1,5 +1,7 @@
 'use strict';
 
+if ('noAsar' in process) process.noAsar = true;
+
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -90,7 +92,7 @@ function build(bytes) {
             pendingTail241: {' Sends after the current step.':' Будет отправлено после текущего шага.',' Waiting for agent to stop.':' Ожидание остановки агента.',' Agent is idle.':' Агент простаивает.',' Agent is idle. Use Send all or cancel.':' Агент простаивает. Нажмите «Отправить все» или отмените.',' Use Send all or cancel.':' Нажмите «Отправить все» или отмените.'},
             localLimitType: {'weekly limit':'недельного лимита','5-hour limit':'5-часового лимита','daily limit':'дневного лимита'},
             localLimitAccusative: {'weekly limit':'недельный лимит','5-hour limit':'5-часовой лимит','daily limit':'дневной лимит'},
-            contextUnit240: {k:'тыс.',m:'млн',b:'млрд'},
+            contextUnit240: {k:'К',m:'млн',b:'млрд'},
             noMatchNoun242: {
                 settings:'Нет настроек',sites:'Нет сайтов',plugins:'Нет плагинов',
                 customizations:'Нет настроек',automations:'Нет задач автоматизации',
@@ -558,6 +560,29 @@ for (const [k, v] of agText) {
         agTextLower.set(lk, v);
     }
 }`);
+    engine = replaceAnchor(engine, `function agMatchPattern(trimmed) {
+    for (const rule of agPatterns) {
+        const match = trimmed.match(rule.regex);
+        if (match) {
+            return { rule, match };
+        }
+    }
+    return null;
+}`, `const agPatternCache = new Map();
+function agMatchPattern(trimmed) {
+    if (agPatternCache.has(trimmed)) return agPatternCache.get(trimmed);
+    let res = null;
+    for (const rule of agPatterns) {
+        const match = trimmed.match(rule.regex);
+        if (match) {
+            res = { rule, match };
+            break;
+        }
+    }
+    if (agPatternCache.size >= 4096) agPatternCache.clear();
+    agPatternCache.set(trimmed, res);
+    return res;
+}`);
     engine = replaceAnchor(engine, `function agLookup(trimmed) {\n    return agText.get(trimmed) || agText.get(trimmed.replace(/\\s+/g, ' '));\n}`, `function agLookup(trimmed) {
     const norm = trimmed.replace(/\\s+/g, ' ');
     return agText.get(trimmed) || agText.get(norm) || (norm.length >= 5 && /\\s/.test(norm) ? agTextLower.get(norm.toLowerCase()) : undefined);
@@ -941,7 +966,9 @@ function translateString(value, element) {
     // Replace LOCALE_DATA_PLACEHOLDER LAST so dictionary text can never collide with code anchors
     engine = replaceAnchor(engine, 'LOCALE_DATA_PLACEHOLDER', JSON.stringify(locale));
 
-    const core = `(() => {\n'use strict';\nif (globalThis.__antigravityLocalRu) return;\nglobalThis.__antigravityLocalRu = true;\n${engine}\n})();`;
+    const core = `(() => {\n'use strict';
+
+if ('noAsar' in process) process.noAsar = true;\nif (globalThis.__antigravityLocalRu) return;\nglobalThis.__antigravityLocalRu = true;\n${engine}\n})();`;
     const changes = new Map();
     const put = (name, source) => {
         new vm.Script(source, {filename: name});
@@ -1260,8 +1287,8 @@ function localMenuLabelMatches(label, original) {
 }
 
 function main() {
-    const [action, installArg] = process.argv.slice(2);
-    if (!['status','build','apply','restore'].includes(action)) throw new Error('Usage: node localize.cjs status|build|apply|restore [Antigravity directory]');
+    const [action, installArg, outArg] = process.argv.slice(2);
+    if (!['status','build','apply','restore'].includes(action)) throw new Error('Usage: node localize.cjs status|build|apply|restore [Antigravity directory] [output file]');
     const install = installArg ?? path.join(process.env.LOCALAPPDATA,'Programs','Antigravity');
     const archivePath = path.join(install,'resources','app.asar');
     const installed = fs.readFileSync(archivePath);
@@ -1284,13 +1311,15 @@ function main() {
         return;
     }
     const result = build(original);
-    fs.mkdirSync(versionDir,{recursive:true});
     const audit = {version:appVersion, originalSHA256:hash(original), localizedSHA256:hash(result.image), dictionaryKeys:result.keyCount, files:result.files};
     console.log(JSON.stringify(audit,null,2));
     if (action === 'build') {
-        atomicWrite(path.join(versionDir,'app.asar.preview'),result.image);
+        const outTarget = outArg || path.join(versionDir, 'app.asar.preview');
+        fs.mkdirSync(path.dirname(outTarget), {recursive:true});
+        atomicWrite(outTarget, result.image);
         return;
     }
+    fs.mkdirSync(versionDir,{recursive:true});
     if (fs.existsSync(backup)) {
         if (hash(fs.readFileSync(backup)) !== audit.originalSHA256) throw new Error('A different build already has a backup for this version');
     } else atomicWrite(backup,original);

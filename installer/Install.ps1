@@ -63,6 +63,10 @@ public static class LiquidGlassRenderer {
     }
 
     private static void SquircleNormal(double px, double py, double cx, double cy, double hw, double hh, double r, out double nx, out double ny) {
+        double dxC = px - cx, dyC = py - cy;
+        double ix = hw - r, iy = hh - r;
+        if (Math.Abs(dxC) <= ix && iy > 0.0) { nx = 0.0; ny = dyC >= 0.0 ? 1.0 : -1.0; return; }
+        if (Math.Abs(dyC) <= iy && ix > 0.0) { nx = dxC >= 0.0 ? 1.0 : -1.0; ny = 0.0; return; }
         const double eps = 0.70;
         double dx = SdSquircleBox(px + eps, py, cx, cy, hw, hh, r) - SdSquircleBox(px - eps, py, cx, cy, hw, hh, r);
         double dy = SdSquircleBox(px, py + eps, cx, cy, hw, hh, r) - SdSquircleBox(px, py - eps, cx, cy, hw, hh, r);
@@ -72,11 +76,10 @@ public static class LiquidGlassRenderer {
         ny = dy / len;
     }
 
-    private static ParallelOptions ParallelOpts() {
-        var opts = new ParallelOptions();
-        opts.MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount);
-        return opts;
-    }
+    private static readonly ParallelOptions _parOpts = new ParallelOptions {
+        MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount)
+    };
+    private static ParallelOptions ParallelOpts() { return _parOpts; }
 
     private static void BoxBlurH(float[] src, float[] dst, int w, int h, int radius) {
         double inv = 1.0 / (radius + radius + 1);
@@ -107,26 +110,30 @@ public static class LiquidGlassRenderer {
     private static void BoxBlurV(float[] src, float[] dst, int w, int h, int radius) {
         double inv = 1.0 / (radius + radius + 1);
         int stride = w * 3;
-        Parallel.For(0, w, ParallelOpts(), x => {
-            int col = x * 3;
-            double sr = 0, sg = 0, sb = 0;
+        const int tileW = 16;
+        int tiles = (w + tileW - 1) / tileW;
+        Parallel.For(0, tiles, ParallelOpts(), tile => {
+            int xStart = tile * tileW;
+            int xEnd = Math.Min(w, xStart + tileW);
+            int cols = xEnd - xStart;
+            int chanCount = cols * 3;
+            double[] sums = new double[chanCount];
+            int cOff = xStart * 3;
             for (int i = -radius; i <= radius; i++) {
                 int cy = i < 0 ? 0 : (i >= h ? h - 1 : i);
-                int idx = cy * stride + col;
-                sr += src[idx]; sg += src[idx + 1]; sb += src[idx + 2];
+                int idx = cy * stride + cOff;
+                for (int k = 0; k < chanCount; k++) sums[k] += src[idx + k];
             }
             for (int y = 0; y < h; y++) {
-                int o = y * stride + col;
-                dst[o] = (float)(sr * inv);
-                dst[o + 1] = (float)(sg * inv);
-                dst[o + 2] = (float)(sb * inv);
+                int o = y * stride + cOff;
                 int yAdd = y + radius + 1; if (yAdd >= h) yAdd = h - 1;
                 int ySub = y - radius; if (ySub < 0) ySub = 0;
-                int iAdd = yAdd * stride + col;
-                int iSub = ySub * stride + col;
-                sr += src[iAdd] - src[iSub];
-                sg += src[iAdd + 1] - src[iSub + 1];
-                sb += src[iAdd + 2] - src[iSub + 2];
+                int iAdd = yAdd * stride + cOff;
+                int iSub = ySub * stride + cOff;
+                for (int k = 0; k < chanCount; k++) {
+                    dst[o + k] = (float)(sums[k] * inv);
+                    sums[k] += src[iAdd + k] - src[iSub + k];
+                }
             }
         });
     }
@@ -979,8 +986,9 @@ public static class LiquidGlassRenderer {
     private static object[] LoadOrRenderTexturesCore(string cachePath, int totalCount, int pillGroups, double scale, Func<object[]> renderer) {
         if (!string.IsNullOrEmpty(cachePath) && File.Exists(cachePath)) {
             try {
-                using (var fs = File.OpenRead(cachePath))
-                using (var br = new BinaryReader(fs)) {
+                byte[] rawCache = File.ReadAllBytes(cachePath);
+                using (var ms = new MemoryStream(rawCache))
+                using (var br = new BinaryReader(ms)) {
                     int magic = br.ReadInt32();
                     double cachedScale = br.ReadDouble();
                     int count = br.ReadInt32();
@@ -1509,10 +1517,14 @@ public sealed class LiquidWaterSession {
             maxEnergy = 0.0f;
             dMinY = h; dMaxY = -1;
 
-            for (int y = 1; y < h - 1; y++) {
+            int pMinY = Math.Max(1, _safeMinY - 2);
+            int pMaxY = Math.Min(h - 2, _safeMaxY + 2);
+            for (int y = pMinY; y <= pMaxY; y++) {
                 int row = y * w;
                 float rowMax = 0.0f;
-                for (int x = 1; x < w - 1; x++) {
+                int pMinX = Math.Max(1, _safeMinX[y] - 2);
+                int pMaxX = Math.Min(w - 2, _safeMaxX[y] + 2);
+                for (int x = pMinX; x <= pMaxX; x++) {
                     int i = row + x;
                     if (!_inPill[i]) {
                         pBuf[i] = 0.0f;
@@ -1675,11 +1687,12 @@ public sealed class LiquidWaterSession {
                 }
 
                 float rawNx = 0.0f, rawNy = 0.0f, rawS2 = 0.0f;
+                float hL = 0.0f, hR = 0.0f, hU = 0.0f, hD = 0.0f;
                 if (!waveQuiet) {
-                    float hL = prev[i - 1] * invAlpha + curr[i - 1] * alpha;
-                    float hR = prev[i + 1] * invAlpha + curr[i + 1] * alpha;
-                    float hU = prev[i - w] * invAlpha + curr[i - w] * alpha;
-                    float hD = prev[i + w] * invAlpha + curr[i + w] * alpha;
+                    hL = prev[i - 1] * invAlpha + curr[i - 1] * alpha;
+                    hR = prev[i + 1] * invAlpha + curr[i + 1] * alpha;
+                    hU = prev[i - w] * invAlpha + curr[i - w] * alpha;
+                    hD = prev[i + w] * invAlpha + curr[i + w] * alpha;
                     rawNx = (hL - hR) * 0.46f;
                     rawNy = (hU - hD) * 0.46f;
                     rawS2 = rawNx * rawNx + rawNy * rawNy;
@@ -1692,10 +1705,6 @@ public sealed class LiquidWaterSession {
                 bool nearRim = (mask[i - 2] < 240 || mask[i + 2] < 240 || mask[i - 2 * w] < 240 || mask[i + 2 * w] < 240);
                 float r, g, b;
                 if (rawS2 >= 0.00008f) {
-                    float hL = prev[i - 1] * invAlpha + curr[i - 1] * alpha;
-                    float hR = prev[i + 1] * invAlpha + curr[i + 1] * alpha;
-                    float hU = prev[i - w] * invAlpha + curr[i - w] * alpha;
-                    float hD = prev[i + w] * invAlpha + curr[i + w] * alpha;
                     float softComp = 1.0f / (1.0f + 0.28f * rawS2);
                     float nx = rawNx * softComp;
                     float ny = rawNy * softComp;
@@ -2110,10 +2119,18 @@ $script:AsarPrevRussian = @($manifest.app_asar_prev_russian_sha256 | Where-Objec
 $script:KnownRussianAsars = @($script:AsarRussian) + $script:AsarPrevRussian
 
 function Get-FileSha256([string]$Path) {
+    if ($null -eq $script:Sha256Cache) { $script:Sha256Cache = @{} }
+    $fi = New-Object System.IO.FileInfo($Path)
+    if ($fi.Exists) {
+        $cacheKey = "$($fi.FullName)|$($fi.Length)|$($fi.LastWriteTimeUtc.Ticks)"
+        if ($script:Sha256Cache.ContainsKey($cacheKey)) { return $script:Sha256Cache[$cacheKey] }
+    }
     $sha = [Security.Cryptography.SHA256]::Create()
     $stream = [IO.File]::OpenRead($Path)
     try {
-        ([BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToLowerInvariant()
+        $hex = ([BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToLowerInvariant()
+        if ($fi.Exists) { $script:Sha256Cache[$cacheKey] = $hex }
+        return $hex
     } finally {
         $stream.Dispose()
         $sha.Dispose()
@@ -2287,15 +2304,18 @@ function Test-AppTarget([string]$TargetApp, [bool]$AllowRunning = $false) {
         throw "Этот выпуск предназначен для Antigravity $($script:ExpectedVersion). Найдена версия $v."
     }
     if (-not $AllowRunning) {
-        $resolvedRoot = ([IO.Path]::GetFullPath($TargetApp).TrimEnd('\') + '\').ToLowerInvariant()
-        $procs = if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
-            Get-CimInstance Win32_Process -Filter "Name='Antigravity.exe' OR Name='language_server.exe'" -ErrorAction SilentlyContinue
-        } else {
-            Get-WmiObject Win32_Process -Filter "Name='Antigravity.exe' OR Name='language_server.exe'" -ErrorAction SilentlyContinue
-        }
-        foreach ($p in @($procs)) {
-            if ($p -and (-not $p.ExecutablePath -or $p.ExecutablePath.ToLowerInvariant().StartsWith($resolvedRoot))) {
-                throw 'Закройте Antigravity и нажмите кнопку ещё раз.'
+        $fastProcs = @([System.Diagnostics.Process]::GetProcessesByName('Antigravity')) + @([System.Diagnostics.Process]::GetProcessesByName('language_server'))
+        if ($fastProcs.Count -gt 0) {
+            $resolvedRoot = ([IO.Path]::GetFullPath($TargetApp).TrimEnd('\') + '\').ToLowerInvariant()
+            $procs = if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
+                Get-CimInstance Win32_Process -Filter "Name='Antigravity.exe' OR Name='language_server.exe'" -ErrorAction SilentlyContinue
+            } else {
+                Get-WmiObject Win32_Process -Filter "Name='Antigravity.exe' OR Name='language_server.exe'" -ErrorAction SilentlyContinue
+            }
+            foreach ($p in @($procs)) {
+                if ($p -and (-not $p.ExecutablePath -or $p.ExecutablePath.ToLowerInvariant().StartsWith($resolvedRoot))) {
+                    throw 'Закройте Antigravity и нажмите кнопку ещё раз.'
+                }
             }
         }
     }
@@ -2418,33 +2438,62 @@ public static class RegionPatch {
         $stagedAsar = $null
         if ($Russian -and $currentAsar -ne $script:AsarRussian) {
             $repoParent = Split-Path -Path $KitRoot -Parent
-            $nodeExe = Join-Path $KitRoot 'runtime\node.exe'
-            if (!(Test-Path -LiteralPath $nodeExe)) {
-                $altNode = Join-Path $repoParent 'dist\build\windows-x64\node.exe'
-                if (Test-Path -LiteralPath $altNode) { $nodeExe = $altNode }
-                else {
-                    $cmdNode = Get-Command node.exe -ErrorAction SilentlyContinue
-                    if ($cmdNode) { $nodeExe = $cmdNode.Source }
-                }
-            }
             $locSrc = Join-Path $KitRoot 'localization'
             if (!(Test-Path -LiteralPath (Join-Path $locSrc 'localize.cjs'))) {
                 $altLoc = Join-Path $repoParent 'localization'
                 if (Test-Path -LiteralPath (Join-Path $altLoc 'localize.cjs')) { $locSrc = $altLoc }
             }
-            if (!(Test-Path -LiteralPath $nodeExe) -or !(Test-Path -LiteralPath (Join-Path $locSrc 'localize.cjs'))) {
+            $locScript = Join-Path $locSrc 'localize.cjs'
+            if (!(Test-Path -LiteralPath $locScript)) {
                 throw 'Не найдены файлы русификатора. Полностью распакуйте ZIP-архив и повторите.'
             }
-            $localizer = Join-Path $work 'localization'
-            Copy-Item -LiteralPath $locSrc -Destination $localizer -Recurse
+
+            $runnerExe = $null
+            $useElectronNode = $false
+            $bundledNode = Join-Path $KitRoot 'runtime\node.exe'
+            $targetElectron = Join-Path $TargetApp 'Antigravity.exe'
+            $targetIcu = Join-Path $TargetApp 'icudtl.dat'
+            if (Test-Path -LiteralPath $bundledNode -PathType Leaf) {
+                $runnerExe = $bundledNode
+            } elseif ((Test-Path -LiteralPath $targetElectron -PathType Leaf) -and (Test-Path -LiteralPath $targetIcu -PathType Leaf)) {
+                $runnerExe = $targetElectron
+                $useElectronNode = $true
+            } else {
+                $altNode = Join-Path $repoParent 'dist\build\windows-x64\node.exe'
+                if (Test-Path -LiteralPath $altNode -PathType Leaf) { $runnerExe = $altNode }
+                else {
+                    $cmdNode = Get-Command node.exe -ErrorAction SilentlyContinue
+                    if ($cmdNode) { $runnerExe = $cmdNode.Source }
+                }
+            }
+            if ([string]::IsNullOrWhiteSpace($runnerExe) -or !(Test-Path -LiteralPath $runnerExe -PathType Leaf)) {
+                throw 'Не найден движок Node.js для сборки перевода. Убедитесь, что Antigravity установлен корректно.'
+            }
+
             $fakeApp = Join-Path $work 'app'
             New-Item -ItemType Directory -Force -Path (Join-Path $fakeApp 'resources') | Out-Null
             Copy-Item -LiteralPath $originalAsar -Destination (Join-Path $fakeApp 'resources\app.asar')
-            $outText = & $nodeExe (Join-Path $localizer 'localize.cjs') build $fakeApp 2>&1
-            if ($LASTEXITCODE -ne 0) {
-                throw ("Не удалось подготовить русский перевод. " + ($outText | Out-String))
+            $stagedAsar = Join-Path $work 'app.asar.preview'
+
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = $runnerExe
+            $psi.WorkingDirectory = $locSrc
+            $psi.Arguments = ('"{0}" build "{1}" "{2}"' -f $locScript, $fakeApp, $stagedAsar)
+            $psi.UseShellExecute = $false
+            $psi.CreateNoWindow = $true
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            if ($useElectronNode) {
+                $psi.EnvironmentVariables['ELECTRON_RUN_AS_NODE'] = '1'
             }
-            $stagedAsar = Join-Path $localizer ("backups\" + $script:ExpectedVersion + "\app.asar.preview")
+            $proc = [System.Diagnostics.Process]::Start($psi)
+            $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+            $stderrText = $proc.StandardError.ReadToEnd()
+            [void]$stdoutTask.Result
+            $proc.WaitForExit()
+            if ($proc.ExitCode -ne 0 -or !(Test-Path -LiteralPath $stagedAsar -PathType Leaf)) {
+                throw ("Не удалось подготовить русский перевод. " + $stderrText)
+            }
             if ((Get-FileSha256 $stagedAsar) -ne $script:AsarRussian) { throw 'Результат сборки перевода не прошёл проверку.' }
         }
 
@@ -2540,6 +2589,11 @@ function Invoke-PatchRestore([string]$TargetApp, [bool]$Russian) {
 }
 
 function Get-RunningAntigravityProcesses([string]$TargetApp) {
+    $fastAgy = @([System.Diagnostics.Process]::GetProcessesByName('Antigravity'))
+    $fastLs  = @([System.Diagnostics.Process]::GetProcessesByName('language_server'))
+    if ($fastAgy.Count -eq 0 -and $fastLs.Count -eq 0) {
+        return [object[]]@()
+    }
     $normDir = ''
     if (-not [string]::IsNullOrWhiteSpace($TargetApp)) {
         try { $normDir = ([IO.Path]::GetFullPath($TargetApp)).TrimEnd('\') + '\' } catch {}
@@ -3028,6 +3082,15 @@ $winTitle = "Russki Antigravity — Antigravity $($script:ExpectedVersion)"
 
 $reader = New-Object System.Xml.XmlNodeReader $xaml
 $win = [Windows.Markup.XamlReader]::Load($reader)
+try {
+    $icoCand = Join-Path $PSScriptRoot 'installer.ico'
+    if (!(Test-Path -LiteralPath $icoCand -PathType Leaf)) {
+        $icoCand = Join-Path (Split-Path -Parent $PSScriptRoot) 'assets\installer.ico'
+    }
+    if (Test-Path -LiteralPath $icoCand -PathType Leaf) {
+        $win.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([Uri]$icoCand)
+    }
+} catch {}
 
 $SceneImg = $win.FindName('SceneImg'); $SceneImg.Source = $sceneBmp
 $DragSurface = $win.FindName('DragSurface')
