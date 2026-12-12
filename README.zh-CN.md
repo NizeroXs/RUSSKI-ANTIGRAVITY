@@ -21,55 +21,80 @@
 
 <hr>
 
-# Antigravity 地区补丁和俄语界面翻译
+<div align="center">
 
-[Русский](README.md) · [English](README.en.md) · [Беларуская](README.be.md) · [简体中文](README.zh-CN.md) · [فارسی](README.fa.md) · [العربية](README.ar.md) · [Español](README.es.md) · [한국어](README.ko.md) · [မြန်မာ](README.my.md) · [پښتو](README.ps.md)
+<h1>RUSSKI ANTIGRAVITY</h1>
 
-本项目适用于 **Windows 10 和 Windows 11（x64）** 上的 **Antigravity App 2.40.0**。您可以单独安装地区补丁（`Patch`），也可以同时安装地区补丁与俄语界面翻译（`Patch-RU`）。安装程序采用高清透亮 **iOS 27 Liquid Glass** 界面与经典 OLED 星球背景，启动时会自动检测 Antigravity 安装路径（若未找到则会弹出提示菜单供您手动选择文件夹），支持重复安装、版本切换（`Patch` ↔ `Patch-RU`）和完整回滚。仅提供 Windows x64 安装包。
+<p><strong>Antigravity 俄语本地化 + Google 账号地区限制绕过补丁（一体化安装包）</strong></p>
+
+<p>
+  <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
+    <img src="https://img.shields.io/badge/下载-RUSSKI_ANTIGRAVITY_v2.40.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download RUSSKI ANTIGRAVITY">
+  </a>
+  <img src="https://img.shields.io/badge/Antigravity-2.40.0-1C2838?style=for-the-badge" alt="Antigravity 2.40.0">
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
+  <img src="https://img.shields.io/badge/UI-iOS_27_Liquid_Glass-28A7FF?style=for-the-badge" alt="iOS 27 Liquid Glass UI">
+</p>
+
+<p>
+  <a href="README.md">Русский</a> ·
+  <a href="README.en.md">English</a> ·
+  <a href="README.be.md">Беларуская</a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.fa.md">فارسی</a> ·
+  <a href="README.ar.md">العربية</a> ·
+  <a href="README.es.md">Español</a> ·
+  <a href="README.ko.md">한국어</a> ·
+  <a href="README.my.md">မြန်မာ</a> ·
+  <a href="README.ps.md">پښتو</a>
+</p>
+
+</div>
+
+适用于 **Windows 10 和 Windows 11（x64）** 上的 **Antigravity App 2.40.0** 一体化包：一键同时安装 **Google 账号地区关联绕过补丁** 与 **完整俄语界面翻译**。
+
+安装程序采用 **iOS 27 Liquid Glass** 折射液态玻璃设计、OLED 星球背景与物理水波纹动画。启动时**自动识别** Antigravity 路径，若后台正在运行可一键自动关闭进程，并内置旧补丁清理工具（**«Старые патчи»**）。
 
 > **致未受支持地区的用户：** 通常需要可用的 VPN。Google 官方 Antigravity 支持列表目前不包含中国大陆、俄罗斯、白俄罗斯、伊朗、叙利亚、阿富汗、朝鲜、缅甸和古巴（香港、澳门和台湾在列表中单独列出）。Google 会检查账号归属国家/地区和当前位置，账号及模型响应是否可用取决于 Google 的审核。[Google 支持列表](https://antigravity.google/docs/faq)。
 
-## 赞助商
+## 🌐 推荐用于 Antigravity 的 VPN
 
-🌐 面向 Gemini、NotebookLM 和 Antigravity 的 VPN。该服务提供白名单、多个服务器节点，并支持更改 Epic Games Store 地区。其与 Antigravity 及上述服务的兼容性已经过验证，保证可用。
+面向 Gemini、NotebookLM 和 Antigravity 的 VPN。该服务提供白名单与多节点支持，兼容情况请以实际为准。
 
 - [打开 Telegram 机器人](https://t.me/Geodema_bot?start=p_aa8d022b)
 - [打开 VPN 网站](https://magnit.help/paa8d022b)
 
-## 下载文件说明
+## 📦 下载文件
 
-每个版本的 **Assets** 中提供以下四个 **Windows 10 / 11** 压缩包：
+发布页面现仅提供**唯一整合压缩包**，已内置地区补丁、俄语翻译及 `Node.js` 运行时，无需额外安装依赖：
 
-| 系统 | 仅地区补丁 | 补丁与俄语界面 |
+| 系统 | 一体化压缩包（地区补丁 + 俄语本地化） | 包含内容 |
 | --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `Antigravity-Patch-2.40.0-Windows-x64.zip` | `Antigravity-Patch-RU-2.40.0-Windows-x64.zip` |
+| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip` | 地区绕过补丁 + Antigravity 俄语界面 |
 
-无需任何额外依赖，所需全部文件均已包含在压缩包内。
+## ⚡ 安装步骤
 
-## 安装步骤
-
-1. 打开 [发布页面](https://github.com/NizeroXs/antigravity-ru-patcher/releases/latest)。
-2. 下载**仅地区补丁**（`Patch`）或**补丁与俄语翻译**（`Patch-RU`）压缩包。
-3. 关闭 Antigravity。
-4. **完整解压 ZIP 压缩包**到独立文件夹（右键 ZIP → **全部解压缩**，不要直接在压缩包内运行）。
-5. 运行解压文件夹中的 **УСТАНОВИТЬ.vbs**。程序会在启动时自动查找 Antigravity 路径；若未找到，将显示提示菜单请您手动选择文件夹（或使用 **Выбрать…** 按钮），随后点击 **Установить**。
-6. 提示成功后启动 Antigravity。
+1. 打开 [最新发布页面](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest)，下载 **`RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip`**。
+2. **完整解压 ZIP 压缩包**到独立文件夹（右键 ZIP → **全部解压缩**，请勿直接在压缩包内运行）。
+3. 运行解压目录中的 **`УСТАНОВИТЬ.vbs`**，程序会自动识别 Antigravity 安装路径（若应用在后台运行会提示一键关闭）。
+4. 点击 **«Установить»** 并等待 **«Готово»** 提示。
+5. 启动 Antigravity。
 
 Google 并不支持中国大陆、俄罗斯和白俄罗斯等地区。VPN 和补丁均非官方访问方式，账号登录与模型访问完全取决于 Google 的账号及服务检查。[Antigravity 官方 FAQ](https://antigravity.google/docs/faq)。
 
-## 恢复原文件
+## ↩️ 恢复原文件
 
-关闭 Antigravity，重新运行解压目录中的 **УСТАНОВИТЬ.vbs** 并点击 **Восстановить**。程序会使用安装时创建的完整备份恢复原文件。
+关闭 Antigravity，重新运行解压目录中的 **`УСТАНОВИТЬ.vbs`** 并点击 **«Восстановить»**，即可通过安装时备份的原始文件完整还原。
 
-## 兼容性与测试情况
+## 🛡️ 旧补丁痕迹清理
 
-- 模型名称（`Claude`、`Opus`、`Sonnet`、`Gemini`）保持英文，俄语界面统一使用 **«Оркестратор»**。不保证账号登录或模型访问一定成功。
-- 内置旧补丁检测工具 [`installer/Conflicts.ps1`](installer/Conflicts.ps1)（**«Старые моды…»** 按钮）可识别已知旧版 AG Unlocker / NRPT DNS 规则 / `AG_LS_PROXY` / 标记的 `hosts` 块，仅在您明确确认后带备份移除；不会删除 VPN 或来源不明的系统配置。
+内置工具 [`installer/Conflicts.ps1`](installer/Conflicts.ps1)（**«Старые патчи»** 按钮）可检测旧版第三方补丁（`AG Unlocker` / NRPT DNS 规则 / `AG_LS_PROXY` / 标记 `hosts` 块 / `ag_dns.exe`），仅在明确确认并自动备份后移除，不触碰 VPN 或无关设置。
 
-## 工作原理
+## ⚙️ 工作原理与兼容性
 
-2.40.0 版本的地区补丁会替换本地 `language_server.exe` 中 **30 处** `ineligible` 为等长字符串（而非整个文件中的单个字节；其中部分与配额和套餐相关，潜在影响尚未完全明确），并在修改前保存备份。`Patch-RU` 会将词典和翻译引擎注入 `app.asar`（涵盖界面、对话框、配额及模型组配额提示），不修改您的项目或对话数据。外部网站、第三方插件和服务端消息可能仍显示英文。
+- 地区补丁会替换本地 `language_server.exe` 中 **30 处** `ineligible` 为等长字符串（修改前保留完整备份），俄语包会将词典与 AST/DOM 翻译引擎注入 `app.asar`。
+- 模型名称（`Claude`、`Opus`、`Sonnet`、`Gemini`）保持英文，俄语界面使用 **«Оркестратор»**。不保证账号登录或模型访问一定成功。外部网站、第三方插件和服务端消息可能仍为英文。
 
-## 致谢
+## 🙏 致谢与许可证
 
-俄语本地化使用了 [antigravity-i18n](https://github.com/wadewu-ml/antigravity-i18n/tree/44ff735)、[antigravity-ru](https://github.com/SPIDIKSY/antigravity-ru/tree/ea31985) 和 [antigravity-features-v2](https://github.com/WiseYaroslav28/antigravity-features-v2/tree/0af86c9) 的引擎与词典。[Antigravity Chinese Localization](https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization/tree/e66b515) 提供了源字符串及本地化思路。部分补充文本最初使用 [Argos Translate](https://github.com/argosopentech/argospm-index) 在本地生成草稿，之后进行了编辑。上游许可证位于 `localization/upstream`。
+本地化词典、**iOS 27 Liquid Glass** 着色器引用项目及许可证信息请参阅 [俄语主页](README.md#-благодарности-и-лицензии)、[NOTICE.md](NOTICE.md) 及 `localization/upstream`。

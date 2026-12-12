@@ -3402,5 +3402,8 @@
   "Sign-in failed": "Не удалось выполнить вход",
   "You have successfully authenticated.": "Вы успешно прошли аутентификацию.",
   "You can close this tab and return to Antigravity.": "Эту вкладку можно закрыть и вернуться в Antigravity.",
-  "Sign-in didn't finish": "Вход не завершён"
+  "Sign-in didn't finish": "Вход не завершён",
+  "Reading": "Чтение",
+  "Listing": "Список",
+  "Listed": "Получен список"
 }

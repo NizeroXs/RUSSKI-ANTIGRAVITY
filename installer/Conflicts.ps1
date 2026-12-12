@@ -438,7 +438,8 @@ $statusDotColor = '#64D2FF'
         FontFamily="SF Pro Display, SF Pro Text, Segoe UI Variable Display, Segoe UI Variable Text, Inter, Segoe UI">
     <Window.Resources>
         <ControlTemplate x:Key="GlassButtonTemplate" TargetType="Button">
-            <Grid x:Name="BtnRoot" Background="Transparent" ClipToBounds="True">
+            <Grid x:Name="BtnRoot" Background="Transparent" ClipToBounds="False">
+                <Border x:Name="BtnGlow" CornerRadius="21" Margin="2" Opacity="0" IsHitTestVisible="False" Background="#08FFFFFF" BorderBrush="#99FFFFFF" BorderThickness="2"/>
                 <Image x:Name="ImgNorm" Stretch="Fill" Source="{Binding Tag.Normal, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgHov" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Hover, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgPress" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Pressed, RelativeSource={RelativeSource TemplatedParent}}"/>
@@ -656,7 +657,7 @@ $statusDotColor = '#64D2FF'
                     </Grid>
 
                     <!-- Action buttons -->
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Height="42">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Height="42" ClipToBounds="False">
                         <Button Width="166" Height="42" Cursor="Hand"
                                 x:Name="ApplyBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
@@ -776,8 +777,13 @@ $ResultOkBtn.Tag    = [pscustomobject]@{ Normal = $btnResultOkNorm;  Hover = $bt
 $ResultYesBtn.Tag   = [pscustomobject]@{ Normal = $btnResultYesNorm; Hover = $btnResultYesHov; Pressed = $btnResultYesPress }
 $ResultNoBtn.Tag    = [pscustomobject]@{ Normal = $btnResultNoNorm;  Hover = $btnResultNoHov;  Pressed = $btnResultNoPress }
 
-foreach ($gb in @($ApplyBtn, $SelectAllBtn, $CloseFootBtn, $ElevateBtn, $WinCloseBtn, $ResultCloseBtn, $ResultOkBtn, $ResultYesBtn, $ResultNoBtn)) {
-    [LiquidWaterManager]::Attach($gb, $gb.Tag.Normal, $gb.Tag.Hover, $gb.Tag.Pressed)
+$glowBlue = [System.Windows.Media.Color]::FromRgb(40, 155, 255)
+$glowCris = [System.Windows.Media.Color]::FromRgb(185, 225, 255)
+foreach ($gb in @($ApplyBtn, $ResultOkBtn, $ResultYesBtn)) {
+    [LiquidWaterManager]::Attach($gb, $gb.Tag.Normal, $gb.Tag.Hover, $gb.Tag.Pressed, $glowBlue)
+}
+foreach ($gb in @($SelectAllBtn, $CloseFootBtn, $ElevateBtn, $WinCloseBtn, $ResultCloseBtn, $ResultNoBtn)) {
+    [LiquidWaterManager]::Attach($gb, $gb.Tag.Normal, $gb.Tag.Hover, $gb.Tag.Pressed, $glowCris)
 }
 
 $checkBoxes = New-Object 'System.Collections.Generic.List[object]'

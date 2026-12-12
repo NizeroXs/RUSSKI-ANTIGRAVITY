@@ -54,6 +54,12 @@ function build(bytes) {
         dictionary.delete(k);
         dictionary.set(k, v);
     }
+    // Let stepSummaryCompound242 render all Explored/Ran/Edited combinations uniformly without typos or mixed phrasing
+    for (const k of [...dictionary.keys()]) {
+        if (/^(?:explored|exploring|edited|editing)(?:,\s*|\s+(?:files?|artifacts?))|\bran commands?,/i.test(k)) {
+            dictionary.delete(k);
+        }
+    }
     const translate = value => dictionary.get(value) ?? value;
     const text = Object.fromEntries(dictionary);
     const {dialogs, menu, $schema, allowSourceEqual, ...restBase} = base;
@@ -148,6 +154,57 @@ function build(bytes) {
                 {pattern:'\\s*Your 5-hour usage limit has been reached\\.', flags:'i', template:' 5-часовой лимит использования исчерпан.'},
                 {pattern:"\\s*Your plan's baseline quota will refresh on (.+?)\\.", flags:'i', template:' Базовая квота вашего тарифа обновится {1}.'},
                 {pattern:'\\s*To continue using this model now, enable AI Credit overages\\.', flags:'i', template:' Чтобы продолжить использовать эту модель сейчас, включите доплату кредитами ИИ.'},
+            ],
+            stepCompoundParts242: [
+                {pattern:'\\bExplored artifacts\\b', template:'Исследованы артефакты'},
+                {pattern:'\\bExplored artifact\\b', template:'Исследован артефакт'},
+                {pattern:'\\bExplored files\\b', template:'Исследованы файлы'},
+                {pattern:'\\bExplored file\\b', template:'Исследован файл'},
+                {pattern:'\\bExplored\\b', template:'Исследовано'},
+                {pattern:'\\bExploring artifacts\\b', template:'Исследование артефактов'},
+                {pattern:'\\bExploring artifact\\b', template:'Исследование артефакта'},
+                {pattern:'\\bExploring files\\b', template:'Исследование файлов'},
+                {pattern:'\\bExploring file\\b', template:'Исследование файла'},
+                {pattern:'\\bExploring\\b', template:'Исследование'},
+                {pattern:'\\bRan commands\\b', template:'Выполнены команды'},
+                {pattern:'\\bRan command\\b', template:'Выполнена команда'},
+                {pattern:'\\bran commands\\b', template:'выполнены команды'},
+                {pattern:'\\bran command\\b', template:'выполнена команда'},
+                {pattern:'\\bRunning commands\\b', template:'Выполнение команд'},
+                {pattern:'\\bRunning command\\b', template:'Выполнение команды'},
+                {pattern:'\\brunning commands\\b', template:'выполнение команд'},
+                {pattern:'\\brunning command\\b', template:'выполнение команды'},
+                {pattern:'\\bEdited artifacts\\b', template:'Изменены артефакты'},
+                {pattern:'\\bEdited artifact\\b', template:'Изменён артефакт'},
+                {pattern:'\\bEdited files\\b', template:'Изменены файлы'},
+                {pattern:'\\bEdited file\\b', template:'Изменён файл'},
+                {pattern:'\\bEdited\\b', template:'Изменено'},
+                {pattern:'\\bedited artifacts\\b', template:'изменены артефакты'},
+                {pattern:'\\bedited artifact\\b', template:'изменён артефакт'},
+                {pattern:'\\bedited files\\b', template:'изменены файлы'},
+                {pattern:'\\bedited file\\b', template:'изменён файл'},
+                {pattern:'\\bedited\\b', template:'изменено'},
+                {pattern:'\\bEditing artifacts\\b', template:'Изменение артефактов'},
+                {pattern:'\\bEditing artifact\\b', template:'Изменение артефакта'},
+                {pattern:'\\bEditing files\\b', template:'Изменение файлов'},
+                {pattern:'\\bEditing file\\b', template:'Изменение файла'},
+                {pattern:'\\bEditing\\b', template:'Изменение'},
+                {pattern:'\\bediting artifacts\\b', template:'изменение артефактов'},
+                {pattern:'\\bediting artifact\\b', template:'изменение артефакта'},
+                {pattern:'\\bediting files\\b', template:'изменение файлов'},
+                {pattern:'\\bediting file\\b', template:'изменение файла'},
+                {pattern:'\\bediting\\b', template:'изменение'},
+            ],
+            agentRoleSuffix242: [
+                {pattern:'\\(research\\)$', flags:'i', template:'(исследование)'},
+                {pattern:'\\(self\\)$', flags:'i', template:'(локально)'},
+                {pattern:'\\(worker\\)$', flags:'i', template:'(исполнитель)'},
+                {pattern:'\\(subagent\\)$', flags:'i', template:'(субагент)'},
+                {pattern:'\\(browser\\)$', flags:'i', template:'(браузер)'},
+                {pattern:'\\(computer\\)$', flags:'i', template:'(компьютер)'},
+                {pattern:'\\(coordinator\\)$', flags:'i', template:'(координатор)'},
+                {pattern:'\\(explore\\)$', flags:'i', template:'(поиск по коду)'},
+                {pattern:'\\(general\\)$', flags:'i', template:'(универсальный)'},
             ],
         },
         patterns: [
@@ -360,7 +417,9 @@ function build(bytes) {
             {id:'experimentalParens242', pattern:'^(.+?) \\(experimental\\)$', flags:'i', template:'{1} (экспериментально)'},
             {id:'defaultParens242', pattern:'^(.+?) \\(Default\\)$', flags:'i', template:'{1} (по умолчанию)'},
             {id:'allChangesSince242', pattern:'^All changes since (.+)$', flags:'i', template:'Все изменения с {1}'},
-            {id:'messageFrom242', pattern:'^Message from (.+)$', flags:'i', template:'Сообщение от: {1}'},
+            {id:'messageFrom242', pattern:'^Message from (.+)$', flags:'i', template:'Сообщение от: {1}', replace:{1:'agentRoleSuffix242'}},
+            {id:'errorFrom242', pattern:'^Error from (.+)$', flags:'i', template:'Ошибка от: {1}', replace:{1:'agentRoleSuffix242'}},
+            {id:'stepSummaryCompound242', pattern:'^((?:(?:Explored|Exploring)(?: (?:files?|artifacts?))|(?:Ran|ran|Running|running) commands?|(?:Edited|edited|Editing|editing)(?: (?:files?|artifacts?))|(?:Explored|Exploring|Edited|edited|Editing|editing),\\s*(?:ran commands?|running commands?|edited(?: (?:files?|artifacts?))?|editing(?: (?:files?|artifacts?))?))(?:,\\s*(?:ran commands?|running commands?|edited(?: (?:files?|artifacts?))?|editing(?: (?:files?|artifacts?))?))*)$', template:'{1}', replace:{1:'stepCompoundParts242'}},
             {id:'detailsFor242', pattern:'^Details for (.+)$', flags:'i', template:'Подробности: {1}'},
             {id:'moreOptionsFor242', pattern:'^More options for (.+)$', flags:'i', template:'Дополнительные параметры: {1}'},
             {id:'noCookiesFor242', pattern:'^No cookies found for (.+) in Chrome\\.$', flags:'i', template:'Файлы cookie для {1} в Chrome не найдены.'},
@@ -681,15 +740,75 @@ function agContextualModelLabel(value, element) {
     return localized === original ? null : localized;
 }
 
+const agStepPillContextSelector = [
+    '[data-testid="tool-group-collapsible"]',
+    '[data-testid="ephemeral-tool-status"]',
+    '[data-testid="live-status-row"]',
+    '[data-testid="system-message-row"]',
+    '[data-testid="browser-subagent-incoming-message-row"]',
+    '[data-testid="computer-subagent-incoming-message-row"]',
+    '[data-testid="subagent-group-collapsible"]',
+    '[data-testid="worked-for-collapsible"]',
+    '[data-testid="progress-updates-collapsible"]',
+].join(',');
+const agStepActionContextSelector = agStepPillContextSelector + ', [data-testid$="-step"] button, [data-step-index] button, [data-step-index] .truncate';
+
+function agContextualStepPill(value, element) {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.length > 260) return null;
+    if (element?.closest?.('[data-testid="image-gen-delight-msg-tag"]') && /^image-generator$/i.test(trimmed)) {
+        return 'генератор изображений';
+    }
+    if (!element?.closest?.(agStepActionContextSelector)) return null;
+    const exactMap = {
+        finished: 'завершено',
+        Reading: 'Чтение',
+        Read: 'Прочитано',
+        Listing: 'Список',
+        Listed: 'Получен список',
+        Editing: 'Изменение',
+        Edited: 'Изменено',
+        Running: 'Выполнение',
+        Ran: 'Выполнено',
+        Searching: 'Поиск',
+        Searched: 'Выполнен поиск',
+        Exploring: 'Исследование',
+        Explored: 'Исследовано',
+    };
+    if (Object.prototype.hasOwnProperty.call(exactMap, trimmed)) return exactMap[trimmed];
+    if (agLookup(trimmed)) return null;
+    let m;
+    if ((m = /^Reading\\s+(.+)$/.exec(trimmed))) return 'Чтение: ' + m[1];
+    if ((m = /^Editing\\s+(.+)$/.exec(trimmed))) return 'Изменение: ' + m[1];
+    if ((m = /^Listing\\s+(.+)$/.exec(trimmed))) return 'Список: ' + m[1];
+    if ((m = /^Searching\\s+(.+)$/.exec(trimmed))) return 'Поиск: ' + m[1];
+    if ((m = /^Running\\s+(.+)$/.exec(trimmed))) return 'Выполнение: ' + m[1];
+    if ((m = /^(Messaging|Messaged|Rejected|Canceled|Interrupted)\\s+(.+)$/.exec(trimmed))) {
+        const verbMap = {
+            Messaging: 'Отправка сообщения: ',
+            Messaged: 'Отправлено: ',
+            Rejected: 'Отклонено: ',
+            Canceled: 'Отменено: ',
+            Interrupted: 'Прервано: ',
+        };
+        return (verbMap[m[1]] || '') + m[2];
+    }
+    if ((m = /^(.+?)\\s+finished$/i.exec(trimmed))) return m[1] + ' — завершено';
+    return null;
+}
+
 function translateString(value, element) {
     const capacity = agContextualFreeCapacityLabel(value, element);
     if (capacity) return agSpliceLiteral(value, value.trim(), capacity);
     const contextNum = agContextualContextNumber(value, element);
     if (contextNum) return agSpliceLiteral(value, value.trim(), contextNum);
+    const stepPill = agContextualStepPill(value, element);
+    if (stepPill) return agSpliceLiteral(value, value.trim(), stepPill);
     const localized = agContextualModelLabel(value, element);
     if (localized) return agSpliceLiteral(value, value.trim(), localized);`);
     engine = replaceAnchor(engine, '    if (!trimmed || !hasTranslation(trimmed)) {', `    if (agContextualFreeCapacityLabel(trimmed, parent) || agContextualContextNumber(trimmed, parent) || agContextualModelLabel(trimmed, parent)) return true;
-    if (!trimmed || !(hasTranslation(agNormalizeInline(trimmed)) || agLookupMetadata(agNormalizeInline(trimmed), parent))) {`);
+    if (!trimmed || !(agContextualStepPill(trimmed, parent) || hasTranslation(agNormalizeInline(trimmed)) || agLookupMetadata(agNormalizeInline(trimmed), parent))) {`);
     engine = replaceAnchor(engine, 'translateString(current);', 'translateString(current, element);');
     engine = replaceAnchor(engine, '    const element = root;', `    const element = root;
     if (element.matches('[data-testid="model-selector-orchestrator-model"]')) {
@@ -703,6 +822,9 @@ function translateString(value, element) {
     engine = replaceAnchor(engine, '    return !isSentenceFragment(node);', `    if (parent.closest(agControlSelector) && /^Worked for \\d+(?:\\.\\d+)?(?:ms|s|m|h|d|w|mo|y)$/.test(trimmed)) return true;
     if (parent.closest('[role="tooltip"]') && (trimmed === 'Select Environment' || /^Models (?:within|in) this group:?$/i.test(trimmed))) return true;
     if (trimmed === 'From settings' && parent.closest('[data-testid="permissions-default-tag"]')) return true;
+    if (parent.matches('[data-testid="image-gen-delight-msg-tag"]') && /^image-generator$/i.test(trimmed)) return true;
+    if (/^(?:Message|Error) from .*\\($/i.test(trimmed) && node.nextSibling?.nodeType === 1 && node.nextSibling.matches('[data-testid="image-gen-delight-msg-tag"]')) return true;
+    if (/^(?:Reading|Editing|Listing|Searching|Running)\\s*$/i.test(trimmed) && node.nextSibling?.nodeType === 1 && node.nextSibling.matches('[data-slot]') && parent.closest(agStepActionContextSelector)) return true;
     return !isSentenceFragment(node);`);
     // Replace LOCALE_DATA_PLACEHOLDER LAST so dictionary text can never collide with code anchors
     engine = replaceAnchor(engine, 'LOCALE_DATA_PLACEHOLDER', JSON.stringify(locale));

@@ -89,10 +89,12 @@ def copy_with_crlf(src, dst, *, bom=False):
 
 def build_windows(arch, node_exe, staging):
     win_readme = (
-        'ПРОЧИТАЙ МЕНЯ!\n\n'
+        'RUSSKI ANTIGRAVITY — ПРОЧИТАЙ МЕНЯ!\n\n'
+        'ЕДИНЫЙ КОМПЛЕКТ: РУСИФИКАТОР + ПАТЧЕР НА ОБХОД РЕГИОНА АССОЦИАЦИИ GOOGLE-АККАУНТА\n\n'
         '1. ЗАКРОЙ ANTIGRAVITY!\n'
-        '2. ДВАЖДЫ НАЖМИ «УСТАНОВИТЬ.VBS»!\n'
-        '3. ПУТЬ К ANTIGRAVITY ОПРЕДЕЛЯЕТСЯ АВТОМАТИЧЕСКИ; ЕСЛИ ОН НЕ НАЙДЕН, ВЫБЕРИ ПАПКУ ВРУЧНУЮ!\n'
+        '2. ПОЛНОСТЬЮ РАСПАКУЙ ZIP-АРХИВ В ОТДЕЛЬНУЮ ПАПКУ!\n'
+        '3. ДВАЖДЫ НАЖМИ «УСТАНОВИТЬ.VBS»!\n'
+        '   (ПУТЬ К ANTIGRAVITY ОПРЕДЕЛЯЕТСЯ АВТОМАТИЧЕСКИ)\n'
         '4. НАЖМИ «УСТАНОВИТЬ» И ДОЖДИСЬ СООБЩЕНИЯ «ГОТОВО»!\n\n'
         'ЧТОБЫ ВЕРНУТЬ ОРИГИНАЛ, ЗАПУСТИ «УСТАНОВИТЬ.VBS» СНОВА И НАЖМИ «ВОССТАНОВИТЬ»!\n'
         f'ЭТОТ КОМПЛЕКТ ПРЕДНАЗНАЧЕН ДЛЯ ANTIGRAVITY {VERSION} И WINDOWS 10 И 11 {arch.upper()}!\n\n'
@@ -102,35 +104,31 @@ def build_windows(arch, node_exe, staging):
     wallpaper = ROOT / 'assets' / 'oled-planet.jpg'
     if not wallpaper.is_file():
         raise RuntimeError(f'Missing wallpaper image: {wallpaper}')
-    outputs = []
-    for mode in ('region', 'full'):
-        suffix = 'Patch-RU' if mode == 'full' else 'Patch'
-        name = f'Antigravity-{suffix}-{VERSION}-Windows-{arch}'
-        stage = staging / name
-        stage.mkdir()
-        shutil.copy2(ROOT / 'LICENSE', stage / 'LICENSE.txt')
-        shutil.copy2(ROOT / 'release-manifest.json', stage / 'release-manifest.json')
-        copy_with_crlf(ROOT / 'installer' / 'Install.ps1', stage / 'Install.ps1', bom=True)
-        copy_with_crlf(ROOT / 'installer' / 'Conflicts.ps1', stage / 'Conflicts.ps1', bom=True)
-        copy_with_crlf(ROOT / 'installer' / 'УСТАНОВИТЬ.vbs', stage / 'УСТАНОВИТЬ.vbs', bom=False)
-        shutil.copy2(wallpaper, stage / 'oled-planet.jpg')
-        write_utf8_bom_crlf(stage / 'ПРОЧИТАЙ МЕНЯ!.txt', win_readme)
-        if mode == 'full':
-            copy_localization(stage)
-            runtime = stage / 'runtime'
-            runtime.mkdir(exist_ok=True)
-            shutil.copy2(node_exe, runtime / 'node.exe')
-            shutil.copy2(ROOT / 'licenses' / 'NODE-LICENSE.txt', runtime / 'LICENSE.txt')
-        temporary = staging / f'{name}.zip'
-        archive(stage, temporary)
-        output = RELEASES / f'{name}.zip'
-        os.replace(temporary, output)
-        outputs.append(output)
-    return outputs
+    name = f'RUSSKI-ANTIGRAVITY-{VERSION}-Windows-{arch}'
+    stage = staging / name
+    stage.mkdir()
+    shutil.copy2(ROOT / 'LICENSE', stage / 'LICENSE.txt')
+    shutil.copy2(ROOT / 'NOTICE.md', stage / 'NOTICE.txt')
+    shutil.copy2(ROOT / 'release-manifest.json', stage / 'release-manifest.json')
+    copy_with_crlf(ROOT / 'installer' / 'Install.ps1', stage / 'Install.ps1', bom=True)
+    copy_with_crlf(ROOT / 'installer' / 'Conflicts.ps1', stage / 'Conflicts.ps1', bom=True)
+    copy_with_crlf(ROOT / 'installer' / 'УСТАНОВИТЬ.vbs', stage / 'УСТАНОВИТЬ.vbs', bom=False)
+    shutil.copy2(wallpaper, stage / 'oled-planet.jpg')
+    write_utf8_bom_crlf(stage / 'ПРОЧИТАЙ МЕНЯ!.txt', win_readme)
+    copy_localization(stage)
+    runtime = stage / 'runtime'
+    runtime.mkdir(exist_ok=True)
+    shutil.copy2(node_exe, runtime / 'node.exe')
+    shutil.copy2(ROOT / 'licenses' / 'NODE-LICENSE.txt', runtime / 'LICENSE.txt')
+    temporary = staging / f'{name}.zip'
+    archive(stage, temporary)
+    output = RELEASES / f'{name}.zip'
+    os.replace(temporary, output)
+    return [output]
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Сборка Windows-комплектов Antigravity.')
+    parser = argparse.ArgumentParser(description='Сборка Windows-комплекта RUSSKI ANTIGRAVITY.')
     parser.add_argument('--arch', choices=('x64', 'arm64', 'all'), default='all')
     parser.add_argument('--node-x64', help='Путь к Node.js Windows x64 24.21.0')
     parser.add_argument('--node-arm64', help='Путь к Node.js Windows ARM64 24.21.0')

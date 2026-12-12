@@ -1,4 +1,4 @@
-<div align="center">
+<div align="center" dir="rtl">
 
 <h2>🍎 هل تستخدم macOS أو 🐧 Linux؟</h2>
 
@@ -17,64 +17,86 @@
 
 </div>
 
-<sub><em>المشاريع المذكورة لنظامي macOS وLinux هي مشاريع مستقلة تابعة لأطراف ثالثة.</em></sub>
+<div dir="rtl"><sub><em>المشاريع المذكورة لنظامي macOS وLinux هي مشاريع مستقلة تابعة لأطراف ثالثة.</em></sub></div>
 
 <hr>
 
-# رقعة المنطقة والترجمة الروسية لـ Antigravity
+<div align="center" dir="rtl">
 
-[Русский](README.md) · [English](README.en.md) · [Беларуская](README.be.md) · [简体中文](README.zh-CN.md) · [فارسی](README.fa.md) · [العربية](README.ar.md) · [Español](README.es.md) · [한국어](README.ko.md) · [မြန်မာ](README.my.md) · [پښتو](README.ps.md)
+<h1>RUSSKI ANTIGRAVITY</h1>
 
-هذه الحزمة مخصّصة لتطبيق **Antigravity App 2.40.0** على نظامي **Windows 10 وWindows 11 (x64)**. يمكنك تثبيت الرقعة الإقليمية (`Patch`) وحدها أو مرفقةً بترجمة الواجهة إلى الروسية (`Patch-RU`). يأتي المثبّت بتصميم **iOS 27 Liquid Glass** فائق الوضوح فوق خلفية كوكب OLED، ويكتشف مسار Antigravity تلقائياً عند التشغيل (ويعرض قائمة لاختيار المجلد يدوياً إذا لم يتم العثور عليه)، كما يدعم إعادة التثبيت، والتبديل بين الخيارين (`Patch` ↔ `Patch-RU`)، والاستعادة الكاملة للنسخة الأصلية.
+<p><strong>المعرّب الروسي + أداة تجاوز القيود الإقليمية لحساب Google في Antigravity</strong></p>
 
-> **للمستخدمين في البلدان غير المدعومة:** يلزم عادةً استخدام VPN فعّال. لا تشمل قائمة Antigravity الرسمية كلاً من سوريا وإيران وروسيا وبيلاروسيا والصين القارية وأفغانستان وكوريا الشمالية وميانمار وكوبا (بينما تُدرج هونغ كونغ وماكاو وتايوان بصورة منفصلة). تأخذ Google بلد الحساب والموقع الجغرافي في الحسبان، ويعتمد عمل الحساب واستجابة النماذج على تحقق Google. [قائمة Google الرسمية](https://antigravity.google/docs/faq).
+<p>
+  <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
+    <img src="https://img.shields.io/badge/تنزيل-RUSSKI_ANTIGRAVITY_v2.40.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download RUSSKI ANTIGRAVITY">
+  </a>
+  <img src="https://img.shields.io/badge/Antigravity-2.40.0-1C2838?style=for-the-badge" alt="Antigravity 2.40.0">
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
+  <img src="https://img.shields.io/badge/UI-iOS_27_Liquid_Glass-28A7FF?style=for-the-badge" alt="iOS 27 Liquid Glass UI">
+</p>
 
-## الراعي
+<p>
+  <a href="README.md">Русский</a> ·
+  <a href="README.en.md">English</a> ·
+  <a href="README.be.md">Беларуская</a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.fa.md">فارسی</a> ·
+  <a href="README.ar.md">العربية</a> ·
+  <a href="README.es.md">Español</a> ·
+  <a href="README.ko.md">한국어</a> ·
+  <a href="README.my.md">မြန်မာ</a> ·
+  <a href="README.ps.md">پښتو</a>
+</p>
 
-🌐 VPN لخدمات Gemini وNotebookLM وAntigravity. توفّر الخدمة قوائم سماح وخوادم متعددة، ويمكن استخدامها لتغيير منطقة متجر Epic Games Store. تم التحقق من عمل شبكة الـ VPN هذه مع Antigravity والخدمات المذكورة أعلاه، وهي مضمونة العمل.
+</div>
+
+<div dir="rtl">
+
+حزمة موحّدة متكاملة لتطبيق **Antigravity App 2.40.0** على **Windows 10 وWindows 11 (x64)**: تثبّت بنقرة واحدة **الرقعة الإقليمية لتجاوز قيود ارتباط حساب Google** مع **الترجمة الروسية الكاملة للواجهة**.
+
+يأتي المثبّت بتصميم **iOS 27 Liquid Glass** فوق خلفية كوكب OLED مع موجات مائية تفاعلية وحركات مرنة، ويكتشف مسار Antigravity **تلقائياً بالكامل**، ويغلق العمليات المفتوحة بنقرة واحدة قبل التعديل، ويضم أداة لتنظيف آثار الرقع القديمة (**«Старые патчи»**).
+
+> **للمستخدمين في البلدان غير المدعومة:** يلزم عادةً استخدام VPN فعّال. لا تشمل قائمة Antigravity الرسمية كلاً من سوريا وإيران وروسيا وبيلاروسيا والصين القارية وأفغانستان وكوريا الشمالية وميانمار وكوبا. تعتمد إتاحة الحساب والنماذج على تحقق Google. [قائمة Google الرسمية](https://antigravity.google/docs/faq).
+
+## 🌐 VPN موصى به لـ Antigravity
+
+VPN لخدمات Gemini وNotebookLM وAntigravity مع قوائم سماح وخوادم متعددة.
 
 - [فتح روبوت Telegram](https://t.me/Geodema_bot?start=p_aa8d022b)
 - [فتح موقع VPN](https://magnit.help/paa8d022b)
 
-## ما الملف الذي يجب تنزيله
+## 📦 الملف المطلوب تنزيله
 
-يتوفر في كل إصدار ضمن قسم **Assets** أربعة أرشيفات لنظامي **Windows 10 / 11**:
+تُصدر النسخ الآن **أرشيفاً موحّداً واحداً فقط** يجمع الرقعة الإقليمية والتعريب الروسي مع بيئة `Node.js` المدمجة:
 
-| النظام | الرقعة الإقليمية فقط | الرقعة مع اللغة الروسية |
+| النظام | الحزمة الموحّدة (الرقعة + الترجمة الروسية) | المحتويات |
 | --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `Antigravity-Patch-2.40.0-Windows-x64.zip` | `Antigravity-Patch-RU-2.40.0-Windows-x64.zip` |
+| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip` | رقعة المنطقة لحساب Google + الواجهة الروسية لـ Antigravity |
 
-لا يلزم أي متطلبات إضافية — كل ما تحتاجه مضمّن داخل الأرشيف.
+## ⚡ التثبيت
 
-## التثبيت
+1. افتح [صفحة أحدث إصدار](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) ونزّل **`RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip`**.
+2. **فك ضغط أرشيف ZIP بالكامل** في مجلد مستقل (استخراج الكل — لا تشغّل الملفات من داخل الأرشيف مباشرة).
+3. افتح المجلد وشغّل **`УСТАНОВИТЬ.vbs`**؛ سيتعرّف المثبّت على المسار تلقائياً ويعرض إغلاق العمليات المفتوحة تلقائياً عند الحاجة.
+4. اضغط **«Установить»** وانتظر ظهور رسالة **«Готово»**.
+5. شغّل Antigravity.
 
-1. افتح [صفحة الإصدارات](https://github.com/NizeroXs/antigravity-ru-patcher/releases/latest).
-2. نزّل حزمة **الرقعة فقط** (`Patch`) أو **الرقعة مع التعريب الروسي** (`Patch-RU`).
-3. أغلق Antigravity.
-4. **فك ضغط أرشيف ZIP بالكامل** في مجلد مستقل (انقر بزر الفأرة الأيمن على ملف ZIP ← **«استخراج الكل»**، ولا تشغّل الملفات من داخل الأرشيف مباشرة).
-5. افتح المجلد المفكوك وشغّل **УСТАНОВИТЬ.vbs**. سيكتشف المثبّت مسار Antigravity تلقائياً، وإذا لم يعثر عليه فستظهر قائمة لاختيار المجلد يدوياً (أو استخدم زر **«Выбрать…»**). بعدها اضغط **«Установить»**.
-6. بعد ظهور رسالة النجاح، شغّل Antigravity.
+## ↩️ استعادة النسخة الأصلية
 
-لا تصنّف Google دولاً مثل سوريا وإيران وروسيا وبيلاروسيا ضمن الدول المدعومة. لا يُعد الـ VPN والرقعة وسيلة وصول رسمية، ويعتمد الوصول إلى النماذج على تحقق الحساب وخدمة Google. [الأسئلة الشائعة لـ Antigravity](https://antigravity.google/docs/faq).
+أغلق Antigravity، ثم أعد تشغيل **`УСТАНОВИТЬ.vbs`** واضغط **«Восстановить»** للاستعادة من النسخ الاحتياطية الكاملة (`language_server.exe` و`app.asar`).
 
-## استعادة النسخة الأصلية
+## 🛡️ تنظيف آثار الرقع القديمة
 
-أغلق Antigravity، ثم أعد تشغيل **УСТАНОВИТЬ.vbs** من المجلد المفكوك واضغط **«Восстановить»**. تُستخدم للاستعادة النسخ الاحتياطية الكاملة للملفات الأصلية التي أُنشئت أثناء التثبيت.
+أداة [`installer/Conflicts.ps1`](installer/Conflicts.ps1) (زر **«Старые патчи»**) تكشف آثار الرقع القديمة (`AG Unlocker` / NRPT DNS / `AG_LS_PROXY` / `hosts` / `ag_dns.exe`) وتزيلها بعد تأكيدك الصريح مع حفظ نسخ احتياطية.
 
-## التوافق والاختبارات
+## ⚙️ آلية العمل والتوافق
 
-- تبقى أسماء النماذج (`Claude` و`Opus` و`Sonnet` و`Gemini`) بالإنجليزية، وتستخدم الترجمة كلمة **«Оркестратор»**. نجاح تسجيل الدخول والوصول إلى النماذج **غير مضمون**.
-- تتيح أداة [`installer/Conflicts.ps1`](installer/Conflicts.ps1) (زر **«Старые моды…»**) اكتشاف آثار التعديلات القديمة المعروفة (AG Unlocker / قواعد DNS NRPT / `AG_LS_PROXY` / كتلة `hosts` المعلّمة / `ag_dns.exe`) وإزالة المحدد منها فقط بعد تأكيدك الصريح مع إنشاء نسخ احتياطية؛ ولا تمس شبكات VPN أو الإعدادات غير المؤكدة.
-- قد تبقى نصوص المواقع الخارجية والإضافات العشوائية ورسائل الخادم باللغة الإنجليزية.
+- تستبدل الرقعة **30 موضعاً** لـ `ineligible` في `language_server.exe` بسلسلة مساوية في الطول، وتضيف القواميس ومحرك AST/DOM إلى `app.asar`.
+- تبقى أسماء النماذج (`Claude`، `Opus`، `Sonnet`، `Gemini`) بالإنجليزية ويُستخدم مصطلح **«Оркестратор»**. الوصول إلى الحساب والنماذج **غير مضمون**.
 
-## آلية العمل
+## 🙏 الشكر والتراخيص
 
-تستبدل الرقعة الإقليمية في الإصدار 2.40.0 **30 موضعاً** للسلسلة `ineligible` في ملف `language_server.exe` المحلي بسلسلة مساوية لها في الطول (وليس بايتاً واحداً فقط). يرتبط بعض هذه المواضع بالحصص والخطط، لذا لم يُدرس التأثير المحتمل بشكل كامل. يتحقق المثبّت من الإصدار وبصمة الملف الأصلية والنتيجة النهائية، ويحتفظ بالملف الأصلي للاستعادة.
+راجع [الصفحة الروسية](README.md#-благодарности-и-лицензии) و[NOTICE.md](NOTICE.md) و`localization/upstream` لتفاصيل المشاريع المصدرية ومظللات **iOS 27 Liquid Glass**.
 
-في حزمة الترجمة (`Patch-RU`)، يضيف المعرّب القاموس ومحرك الترجمة إلى ملف `app.asar` داخل التطبيق المثبّت (بما في ذلك ترجمة الحوارات والحصص وتلميحات مجموعات النماذج). يُحفظ الملف الأصلي للاستعادة، ولا يتم تعديل بيانات مشاريعك أو محادثاتك.
-
-## الشكر والمشاريع المصدرية
-
-تعتمد الترجمة الروسية على محرك وقواميس مشاريع [antigravity-i18n](https://github.com/wadewu-ml/antigravity-i18n/tree/44ff735) و[antigravity-ru](https://github.com/SPIDIKSY/antigravity-ru/tree/ea31985) و[antigravity-features-v2](https://github.com/WiseYaroslav28/antigravity-features-v2/tree/0af86c9). استُخدم مشروع [Antigravity Chinese Localization](https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization/tree/e66b515) مصدراً لقائمة السلاسل النصية وأفكار التوطين. أُعدّت مسودات بعض النصوص الإضافية محلياً باستخدام نموذج [Argos Translate](https://github.com/argosopentech/argospm-index) ثم نُقّحت بتعديلات تحريرية.
-
-توجد نصوص تراخيص المشاريع المصدرية في مجلد `localization/upstream`.
+</div>

@@ -1,4 +1,4 @@
-<div align="center">
+<div align="center" dir="rtl">
 
 <h2>🍎 ایا macOS یا 🐧 Linux کاروئ؟</h2>
 
@@ -17,64 +17,86 @@
 
 </div>
 
-<sub><em>یادې شوې macOS او Linux پروژې خپلواکې درېیمې ډلې هڅې دي.</em></sub>
+<div dir="rtl"><sub><em>یادې شوې macOS او Linux پروژې خپلواکې درېیمې ډلې هڅې دي.</em></sub></div>
 
 <hr>
 
-# د Antigravity د سیمې پېچ او روسي ژباړه
+<div align="center" dir="rtl">
 
-[Русский](README.md) · [English](README.en.md) · [Беларуская](README.be.md) · [简体中文](README.zh-CN.md) · [فارسی](README.fa.md) · [العربية](README.ar.md) · [Español](README.es.md) · [한국어](README.ko.md) · [မြန်မာ](README.my.md) · [پښتو](README.ps.md)
+<h1>RUSSKI ANTIGRAVITY</h1>
 
-دا بسته پر **Windows 10 او Windows 11 (x64)** باندې د **Antigravity App 2.40.0** لپاره چمتو شوې ده. تاسو کولی شئ د سیمې پېچ (`Patch`) جلا او یا له روسي انټرفېس ژباړې سره یوځای (`Patch-RU`) نصب کړئ. د نصب پروګرام د رڼې **iOS 27 Liquid Glass** بڼې او OLED سیارې پس‌منظر سره جوړ شوی دی، د پیل پر مهال په اتومات ډول د Antigravity لاره مومي (او که ونه موندل شي، په لاسي ډول د فولډر غوره کولو مینو ښيي) او د بیا نصب، د نسخې د بدلولو (`Patch` ↔ `Patch-RU`) او بشپړ بېرته راوستلو ملاتړ کوي.
+<p><strong>روسي ژباړن + د Google حساب د سیمې بندیز د تېرولو پېچر (یوځای شوی ارشیف)</strong></p>
 
-> **د هغو هېوادونو د کاروونکو لپاره چې ملاتړ نه لري:** معمولاً یو فعال VPN ته اړتیا وي. د Antigravity په رسمي لېست کې افغانستان، ایران، روسیه، بېلاروس، د چین اصلي خاوره، سوریه، شمالي کوریا، میانمار او کیوبا نشته. Google د حساب هېواد او جغرافیایي موقعیت په پام کې نیسي. د حساب بریالی کار او د ماډلونو ځوابونه د Google پر ارزونې پورې اړه لري. [د Google رسمي لېست](https://antigravity.google/docs/faq).
+<p>
+  <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
+    <img src="https://img.shields.io/badge/کښته_کول-RUSSKI_ANTIGRAVITY_v2.40.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download RUSSKI ANTIGRAVITY">
+  </a>
+  <img src="https://img.shields.io/badge/Antigravity-2.40.0-1C2838?style=for-the-badge" alt="Antigravity 2.40.0">
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
+  <img src="https://img.shields.io/badge/UI-iOS_27_Liquid_Glass-28A7FF?style=for-the-badge" alt="iOS 27 Liquid Glass UI">
+</p>
 
-## سپانسر
+<p>
+  <a href="README.md">Русский</a> ·
+  <a href="README.en.md">English</a> ·
+  <a href="README.be.md">Беларуская</a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.fa.md">فارسی</a> ·
+  <a href="README.ar.md">العربية</a> ·
+  <a href="README.es.md">Español</a> ·
+  <a href="README.ko.md">한국어</a> ·
+  <a href="README.my.md">မြန်မာ</a> ·
+  <a href="README.ps.md">پښتو</a>
+</p>
 
-🌐 د Gemini، NotebookLM او Antigravity لپاره VPN. دا خدمت د اجازې لېستونه (allowlists) او ګڼ سرورونه وړاندې کوي، او د Epic Games Store د سیمې د بدلولو لپاره هم کارول کېدای شي. د Antigravity او یادو خدماتو سره د دې VPN کارکردګي ازمویل شوې او تضمین شوې ده.
+</div>
+
+<div dir="rtl">
+
+پر **Windows 10 او Windows 11 (x64)** باندې د **Antigravity App 2.40.0** لپاره یوه واحده ټول‌شامله بسته: په یو کلیک سره هم **د Google حساب د سیمې محدودیت تېرولو پېچ** او هم **د روسي ژبې بشپړه ژباړه** نصبوي.
+
+نصبوونکی په رڼه **iOS 27 Liquid Glass** بڼه، OLED سیارې پس‌منظر او متقابلو اوبو څپو سره جوړ شوی دی، د Antigravity لاره **پخپله په اتومات ډول** پیدا کوي او د پخوانیو پېچونو پاکوونکی (**«Старые патчи»**) هم لري.
+
+> **د هغو هېوادونو د کاروونکو لپاره چې ملاتړ نه لري:** معمولاً یو فعال VPN ته اړتیا وي. د Antigravity په رسمي لېست کې افغانستان، ایران، روسیه، بېلاروس، چین، سوریه، شمالي کوریا، میانمار او کیوبا نشته. [د Google رسمي لېست](https://antigravity.google/docs/faq).
+
+## 🌐 د Antigravity لپاره سپارښت شوی VPN
+
+د Gemini، NotebookLM او Antigravity لپاره VPN له اجازې لېستونو او ګڼو سرورونو سره.
 
 - [د Telegram بوټ پرانیستل](https://t.me/Geodema_bot?start=p_aa8d022b)
 - [د VPN وېبپاڼه پرانیستل](https://magnit.help/paa8d022b)
 
-## کوم فایل کښته کړئ
+## 📦 کوم فایل کښته کړئ
 
-د هرې خپرونې د **Assets** برخه کې د **Windows 10 / 11** لپاره څلور فایلونه شته:
+له دې وروسته په خپرونو کې **یوازې یو ګډ ارشیف** (پېچر + روسي ژباړه + `Node.js`) خپرېږي او بل کوم اضافي شي ته اړتیا نشته:
 
-| سیستم | یوازې د سیمې پېچ | پېچ او روسي ژبه |
+| سیستم | یوځای شوی ارشیف (پېچر + روسي ژباړه) | محتوا |
 | --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `Antigravity-Patch-2.40.0-Windows-x64.zip` | `Antigravity-Patch-RU-2.40.0-Windows-x64.zip` |
+| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip` | د Google حساب سیمې پېچ + د Antigravity روسي انټرفېس |
 
-هېڅ اضافي اړتیا نشته — ټول لازم فایلونه په ارشیف کې دننه شته.
+## ⚡ نصب
 
-## نصب
+1. د [وروستۍ خپرونې پاڼه](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) پرانیزئ او **`RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip`** کښته کړئ.
+2. **ZIP ارشیف په بشپړه توګه** په یوه جلا فولډر کې له فشاره وباسئ (Extract All — نېغ په نېغه له ارشیف څخه یې مه چلوئ).
+3. له خلاص شوي فولډر څخه **`УСТАНОВИТЬ.vbs`** وچلوئ — لاره اتومات موندل کېږي او که Antigravity خلاص وي، په اتومات ډول یې د بندولو اختیار ښيي.
+4. **«Установить»** کېکاږئ او د **«Готово»** پیغام ته انتظار وباسئ.
+5. Antigravity پیل کړئ.
 
-1. د [خپرونو پاڼه](https://github.com/NizeroXs/antigravity-ru-patcher/releases/latest) پرانیزئ.
-2. **یوازې د پېچ** (`Patch`) یا **د پېچ او روسي ژباړې** (`Patch-RU`) ارشیف کښته کړئ.
-3. Antigravity بنده کړئ.
-4. **ZIP ارشیف په بشپړه توګه** په یوه جلا فولډر کې له فشاره وباسئ (پر ZIP ښی کلیک ← **«Extract All»**، فایلونه نېغ په نېغه له ارشیف څخه مه چلوئ).
-5. له خلاص شوي فولډر څخه **УСТАНОВИТЬ.vbs** وچلوئ. نصبوونکی به په اتومات ډول د Antigravity فولډر پیدا کړي؛ که ونه موندل شي نو په لاسي ډول د فولډر ټاکلو مینو ښيي (یا د **«Выбрать…»** تڼۍ وکاروئ). بیا **«Установить»** کېکاږئ.
-6. د بریا له پیغام وروسته Antigravity پیل کړئ.
+## ↩️ اصلي حالت بېرته راوستل
 
-Google افغانستان، ایران، روسیه، بېلاروس او ورته هېوادونه د ملاتړ شویو هېوادونو په لېست کې نه شمېري. VPN او دا پېچ د لاسرسي رسمي لاره نه ده، او ماډلونو ته لاسرسی د حساب او Google خدمت پر ارزونې پورې اړه لري. [د Antigravity لارښود](https://antigravity.google/docs/faq).
+Antigravity بنده کړئ، **`УСТАНОВИТЬ.vbs`** بیا وچلوئ او **«Восстановить»** کېکاږئ ترڅو له بشپړ بیک اپ (`language_server.exe` او `app.asar`) څخه اصلي فایلونه بېرته راشي.
 
-## اصلي حالت بېرته راوستل
+## 🛡️ د پخوانیو پېچونو پاکول
 
-Antigravity بنده کړئ، له خلاص شوي فولډر څخه **УСТАНОВИТЬ.vbs** بیا وچلوئ او **«Восстановить»** کېکاږئ. د بېرته راوستلو لپاره هغه بشپړ بیک اپونه کارول کېږي چې د نصب پر مهال جوړ شوي.
+شامل شوی ابزار [`installer/Conflicts.ps1`](installer/Conflicts.ps1) (**«Старые патчи»** تڼۍ) د پخوانیو پېچونو نښې (`AG Unlocker` / DNS NRPT / `AG_LS_PROXY` / `hosts` / `ag_dns.exe`) مومي او یوازې ستاسو له تایید او بیک اپ وروسته یې پاکوي.
 
-## سازګاري او ازموینې
+## ⚙️ دا څنګه کار کوي
 
-- د ماډلونو نومونه (`Claude`، `Opus`، `Sonnet`، `Gemini`) په انګلیسي پاتې کېږي او په روسي انټرفېس کې **«Оркестратор»** کارول کېږي. حساب او ماډلونو ته لاسرسی **تضمین شوی نه دی**.
-- شامل شوی ابزار [`installer/Conflicts.ps1`](installer/Conflicts.ps1) (**«Старые моды…»** تڼۍ) د پخوانیو پېچونو پېژندل شوې نښې (AG Unlocker / DNS NRPT / `AG_LS_PROXY` / نښه شوی `hosts` بلاک / `ag_dns.exe`) مومي او یوازې ستاسو له ښکاره تایید او بیک اپ وروسته یې پاکوي؛ VPN او ناڅرګند ترتیبات نه لمس کوي.
-- د بهرنیو وېبپاڼو متنونه، خپلواک پلګینونه او د سرور پیغامونه ښايي په انګلیسي پاتې شي.
+- پېچ په `language_server.exe` کې د `ineligible` **۳۰ ځایونه** په هم‌اوږده متن بدلوي او ژباړن په `app.asar` کې قاموس او AST/DOM ماشین زیاتوي.
+- د ماډلونو نومونه (`Claude`، `Opus`، `Sonnet`، `Gemini`) انګلیسي پاتې کېږي او **«Оркестратор»** کارول کېږي. حساب او ماډلونو ته لاسرسی **تضمین شوی نه دی**.
 
-## دا څنګه کار کوي
+## 🙏 مننه او جوازونه
 
-په 2.40.0 نسخه کې د سیمې پېچ په ځايي `language_server.exe` فایل کې د `ineligible` **۳۰ ځایونه** د هماغه اوږدوالي په بل متن بدلوي (نه یوازې یو بائټ). په دوی کې ځینې برخې له کوټا (quota) او پلانونو سره تړاو لري، نو احتمالي اغېز په بشپړه توګه نه دی څېړل شوی. نصبوونکی نسخه، اصلي checksum او پایله چک کوي او اصلي فایل د بېرته راوستلو لپاره ساتي.
+د ژباړې سرچینې پروژې، د **iOS 27 Liquid Glass** شېډرونه او جوازونه په [روسي پاڼه](README.md#-благодарности-и-лицензии)، [NOTICE.md](NOTICE.md) او `localization/upstream` کې وګورئ.
 
-له ژباړې سره په بسته (`Patch-RU`) کې، ژباړن د نصب شوي پروګرام په `app.asar` کې قاموس او د ژباړې ماشین زیاتوي (په شمول د ډیالوګونو، کوټا او د ماډل ګروپونو د لارښوونو ژباړه). اصلي فایل د بېرته راوستلو لپاره خوندي کېږي او ستاسو د پروژو یا خبرو اترو معلومات نه بدلېږي.
-
-## مننه او سرچینې پروژې
-
-په روسي ژباړه کې د [antigravity-i18n](https://github.com/wadewu-ml/antigravity-i18n/tree/44ff735)، [antigravity-ru](https://github.com/SPIDIKSY/antigravity-ru/tree/ea31985) او [antigravity-features-v2](https://github.com/WiseYaroslav28/antigravity-features-v2/tree/0af86c9) پروژو ماشین او قاموسونه کارول شوي دي. [Antigravity Chinese Localization](https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization/tree/e66b515) د متنونو د لېست او د ځایی کولو د نظرونو سرچینه وه. د ځینو اضافي متنونو لومړنۍ مسودې په ځايي ډول د [Argos Translate](https://github.com/argosopentech/argospm-index) ماډل په مرسته جوړې شوې او بیا ایډېټ شوې دي.
-
-د اصلي پروژو د جوازونو متنونه په `localization/upstream` فولډر کې شتون لري.
+</div>

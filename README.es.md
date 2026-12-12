@@ -21,52 +21,80 @@
 
 <hr>
 
-# Parche regional y traducción al ruso de Antigravity
+<div align="center">
 
-[Русский](README.md) · [English](README.en.md) · [Беларуская](README.be.md) · [简体中文](README.zh-CN.md) · [فارسی](README.fa.md) · [العربية](README.ar.md) · [Español](README.es.md) · [한국어](README.ko.md) · [မြန်မာ](README.my.md) · [پښتو](README.ps.md)
+<h1>RUSSKI ANTIGRAVITY</h1>
 
-Este paquete es compatible con **Antigravity App 2.40.0** en **Windows 10 y Windows 11 (x64)**. Puedes instalar solo el parche regional (`Patch`) o junto con la traducción al ruso de la interfaz (`Patch-RU`). El instalador tiene diseño **iOS 27 Liquid Glass** sobre un fondo OLED con planeta, detecta automáticamente la ubicación de Antigravity al iniciar (y muestra un menú para elegir la carpeta manualmente si no se encuentra) y admite reinstalación, cambio de variante (`Patch` ↔ `Patch-RU`) y reversión completa.
+<p><strong>Traducción al ruso + parche para omitir la restricción regional de cuenta de Google</strong></p>
+
+<p>
+  <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
+    <img src="https://img.shields.io/badge/Descargar-RUSSKI_ANTIGRAVITY_v2.40.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download RUSSKI ANTIGRAVITY">
+  </a>
+  <img src="https://img.shields.io/badge/Antigravity-2.40.0-1C2838?style=for-the-badge" alt="Antigravity 2.40.0">
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
+  <img src="https://img.shields.io/badge/UI-iOS_27_Liquid_Glass-28A7FF?style=for-the-badge" alt="iOS 27 Liquid Glass UI">
+</p>
+
+<p>
+  <a href="README.md">Русский</a> ·
+  <a href="README.en.md">English</a> ·
+  <a href="README.be.md">Беларуская</a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.fa.md">فارسی</a> ·
+  <a href="README.ar.md">العربية</a> ·
+  <a href="README.es.md">Español</a> ·
+  <a href="README.ko.md">한국어</a> ·
+  <a href="README.my.md">မြန်မာ</a> ·
+  <a href="README.ps.md">پښتو</a>
+</p>
+
+</div>
+
+Paquete único todo en uno para **Antigravity App 2.40.0** en **Windows 10 y Windows 11 (x64)**: instala en un clic el **parche de omisión regional de cuenta de Google** junto con la **traducción completa al ruso**.
+
+El instalador tiene estética **iOS 27 Liquid Glass** sobre fondo OLED con planeta, ondas de agua reactivas y animaciones elásticas. Detecta **automáticamente** la ruta de Antigravity, cierra procesos activos si es necesario e incluye un limpiador de rastros antiguos (**«Старые патчи»**).
 
 > **Para usuarios en países no admitidos:** normalmente se necesita una VPN funcional. En la lista oficial de Antigravity no figuran Rusia, Bielorrusia, China continental, Irán, Siria, Afganistán, Corea del Norte, Myanmar ni Cuba. Google verifica el país de la cuenta y la ubicación; el funcionamiento de la cuenta y las respuestas de los modelos dependen de la comprobación de Google. [Lista de Google](https://antigravity.google/docs/faq).
 
-## Patrocinador
+## 🌐 VPN recomendada para Antigravity
 
-🌐 VPN para Gemini, NotebookLM y Antigravity. El servicio ofrece listas blancas (allowlists), múltiples servidores y soporte para cambiar la región de Epic Games Store. Su funcionamiento con Antigravity y los servicios mencionados ha sido verificado y está garantizado.
+VPN para Gemini, NotebookLM y Antigravity. El servicio ofrece listas blancas (allowlists) y múltiples servidores; la compatibilidad con Antigravity no se ha verificado por separado.
 
 - [Abrir el bot de Telegram](https://t.me/Geodema_bot?start=p_aa8d022b)
 - [Abrir el sitio de la VPN](https://magnit.help/paa8d022b)
 
-## Qué archivo descargar
+## 📦 Archivo para descargar
 
-En **Assets** de cada versión hay **cuatro** archivos disponibles para **Windows 10 / 11**:
+Ahora cada lanzamiento incluye **un único archivo ZIP** con el parche regional, la localización rusa y `Node.js` integrado (sin dependencias externas):
 
-| Sistema | Solo parche regional | Parche e idioma ruso |
+| Sistema | Paquete unificado (Parche + Traducción al ruso) | Contenido |
 | --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `Antigravity-Patch-2.40.0-Windows-x64.zip` | `Antigravity-Patch-RU-2.40.0-Windows-x64.zip` |
+| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip` | Parche regional + interfaz de Antigravity en ruso |
 
-No se requieren dependencias adicionales: todo lo necesario está incluido en el archivo ZIP.
+## ⚡ Instalación
 
-## Instalación
-
-1. Abre la [página de versiones](https://github.com/NizeroXs/antigravity-ru-patcher/releases/latest).
-2. Descarga el archivo de **solo parche** (`Patch`) o **parche con traducción al ruso** (`Patch-RU`).
-3. Cierra Antigravity.
-4. **Extrae todo el ZIP** en una carpeta separada (clic derecho en el ZIP → **Extraer todo**).
-5. Ejecuta **УСТАНОВИТЬ.vbs** desde la carpeta extraída. El instalador detectará automáticamente la carpeta de Antigravity (si no se encuentra, mostrará un menú para seleccionarla manualmente, o puedes usar **Выбрать…**). Pulsa **Установить**.
-6. Cuando aparezca el mensaje de éxito, inicia Antigravity.
+1. Abre la [página del último lanzamiento](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) y descarga **`RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip`**.
+2. **Extrae todo el ZIP** en una carpeta separada (clic derecho → **Extraer todo**; no ejecutes archivos desde dentro del ZIP).
+3. Ejecuta **`УСТАНОВИТЬ.vbs`** desde la carpeta extraída. El instalador detectará Antigravity automáticamente (y te ofrecerá cerrar sus procesos si está abierto).
+4. Pulsa **«Установить»** y espera el mensaje **«Готово»**.
+5. Inicia Antigravity.
 
 Google no incluye a Rusia, Bielorrusia ni Cuba entre los países admitidos. La VPN y este parche no son métodos oficiales y el acceso depende de las comprobaciones de cuenta y servicio de Google. [Preguntas frecuentes de Antigravity](https://antigravity.google/docs/faq).
 
-## Restaurar los archivos originales
+## ↩️ Restaurar los archivos originales
 
-Cierra Antigravity, vuelve a abrir **УСТАНОВИТЬ.vbs** desde la carpeta extraída y pulsa **Восстановить**. Se usan copias de seguridad completas de los archivos originales creadas al instalar.
+Cierra Antigravity, vuelve a ejecutar **`УСТАНОВИТЬ.vbs`** y pulsa **«Восстановить»**. Se restaurarán las copias de seguridad completas de `language_server.exe` y `app.asar`.
 
-## Compatibilidad y verificación
+## 🛡️ Limpieza de parches antiguos
 
-- Los nombres de modelos (`Claude`, `Opus`, `Sonnet`, `Gemini`) se mantienen en inglés y se usa **«Оркестратор»**. El acceso a la cuenta y modelos **no está garantizado**.
-- La herramienta integrada [`installer/Conflicts.ps1`](installer/Conflicts.ps1) (botón **«Старые моды…»**) detecta rastros conocidos de antiguos parches (AG Unlocker / reglas DNS NRPT / `AG_LS_PROXY` / bloque marcado de `hosts`), solicita confirmación explícita y crea copias de seguridad antes de eliminar nada; nunca toca VPN ni ajustes sin verificar.
-- El parche en 2.40.0 sustituye **30 apariciones** de `ineligible` en `language_server.exe` por una cadena de igual longitud (no un único byte; algunas afectan a cuotas y planes, con posibles efectos aún no estudiados por completo); `Patch-RU` añade el diccionario y motor de traducción a `app.asar`. Sitios externos, complementos de terceros y mensajes del servidor pueden seguir en inglés.
+La herramienta integrada [`installer/Conflicts.ps1`](installer/Conflicts.ps1) (botón **«Старые патчи»**) detecta rastros de parches antiguos (`AG Unlocker` / reglas DNS NRPT / `AG_LS_PROXY` / `hosts` / `ag_dns.exe`) y los elimina solo tras confirmación explícita y copia de seguridad; nunca afecta VPNs ni ajustes ajenos.
 
-## Créditos
+## ⚙️ Cómo funciona y compatibilidad
 
-Consulta la [página rusa](README.md#благодарности-и-исходные-проекты) para conocer los proyectos de origen, autores y licencias. Los textos de las licencias están en `localization/upstream`.
+- Sustituye **30 apariciones** de `ineligible` en `language_server.exe` por una cadena de igual longitud y añade el diccionario y motor AST/DOM a `app.asar`.
+- Los nombres de modelos (`Claude`, `Opus`, `Sonnet`, `Gemini`) permanecen en inglés; se usa **«Оркестратор»**. Sitios externos, complementos y mensajes del servidor pueden quedar en inglés. El acceso a la cuenta y modelos **no está garantizado**.
+
+## 🙏 Créditos y licencias
+
+Consulta la [página rusa](README.md#-благодарности-и-лицензии) y [NOTICE.md](NOTICE.md) para ver los proyectos de origen, shaders de **iOS 27 Liquid Glass** y licencias en `localization/upstream`.
