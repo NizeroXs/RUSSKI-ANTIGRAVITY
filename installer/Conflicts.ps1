@@ -2,7 +2,8 @@
     [switch]$ReadOnly,
     [switch]$AutoSelect,
     [string]$AppPath,
-    [string]$EngineDll
+    [string]$EngineDll,
+    $OwnerWindow = $null
 )
 # Optional legacy Antigravity mod / DNS-patch detector. Changes nothing without explicit user confirmation.
 $ErrorActionPreference = 'Stop'
@@ -434,7 +435,7 @@ $statusDotColor = '#64D2FF'
                 <Image x:Name="ImgNorm" Stretch="Fill" Source="{Binding Tag.Normal, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgHov" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Hover, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgPress" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Pressed, RelativeSource={RelativeSource TemplatedParent}}"/>
-                <Image x:Name="ImgWater" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <Image x:Name="ImgWater" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="LowQuality"/>
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" Effect="{StaticResource AmbientTextHalo}"/>
             </Grid>
             <ControlTemplate.Triggers>
@@ -862,6 +863,16 @@ $CloseFootBtn.Add_Click({ [LiquidWaterManager]::AnimateWindowClose($WinGlassShel
 $win.Add_Closing({
     if ($null -ne $script:ScanTimer) { try { $script:ScanTimer.Stop() } catch {} }
 })
+$win.Add_Closed({
+    try {
+        [LiquidWaterManager]::Detach($ApplyBtn, $SelectAllBtn, $CloseFootBtn, $ElevateBtn, $WinCloseBtn, $ResultCloseBtn, $ResultOkBtn, $ResultYesBtn, $ResultNoBtn)
+    } catch {}
+})
+
+if ($null -ne $OwnerWindow) {
+    $win.Owner = $OwnerWindow
+    $win.ShowInTaskbar = $false
+}
 
 $SelectAllBtn.Add_Click({
     for ($i = 0; $i -lt $checkBoxes.Count; $i++) {

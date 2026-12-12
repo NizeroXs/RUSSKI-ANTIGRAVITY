@@ -642,6 +642,13 @@ public static class LiquidGlassRenderer {
         return LoadOrRenderTexturesCore(cachePath, 29, 9, scale, () => RenderConflictsGuiTextures(W, H, scale, kitRoot));
     }
 
+    public static void WarmConflictsCacheAsync(int W, int H, double scale, string kitRoot, string cachePath) {
+        if (string.IsNullOrEmpty(cachePath) || File.Exists(cachePath)) return;
+        Task.Run(() => {
+            try { LoadOrRenderConflictsTextures(W, H, scale, kitRoot, cachePath); } catch {}
+        });
+    }
+
     public static object[] RenderAllGuiTextures(int W, int H, double scale, string kitRoot) {
         int pw = (int)Math.Round(W * scale);
         int ph = (int)Math.Round(H * scale);
@@ -739,6 +746,10 @@ public sealed class LiquidWaterSession {
     private readonly byte[] _hovPx;
     private readonly byte[] _pressPx;
     private readonly byte[] _mask;
+    private readonly int[] _safeMinX;
+    private readonly int[] _safeMaxX;
+    private readonly int _safeMinY;
+    private readonly int _safeMaxY;
     private float[] _h1;
     private float[] _h2;
     private readonly byte[] _frame;
@@ -746,7 +757,14 @@ public sealed class LiquidWaterSession {
     private double _lastX;
     private double _lastY;
     private bool _hasLast;
+    private double _physAccum;
+    private int _prevDirtyMinY = -1;
+    private int _prevDirtyMaxY = -1;
     public bool IsActive;
+
+    private static readonly ParallelOptions _waterParOpts = new ParallelOptions {
+        MaxDegreeOfParallelism = Math.Min(4, Math.Max(1, Environment.ProcessorCount))
+    };
 
     public LiquidWaterSession(Button btn, System.Windows.Controls.Image waterImg,
         BitmapSource normBmp, BitmapSource hovBmp, BitmapSource pressBmp) {
@@ -770,6 +788,31 @@ public sealed class LiquidWaterSession {
         for (int i = 0, p = 3; i < _mask.Length; i++, p += 4) {
             _mask[i] = _normPx[p];
         }
+        _safeMinX = new int[_h];
+        _safeMaxX = new int[_h];
+        int sMinY = _h, sMaxY = -1;
+        for (int y = 0; y < _h; y++) {
+            int rMin = _w, rMax = -1;
+            int row = y * _w;
+            for (int x = 2; x < _w - 2; x++) {
+                if (_mask[row + x] >= 245) {
+                    if (x < rMin) rMin = x;
+                    rMax = x;
+                }
+            }
+            if (rMax >= rMin && y >= 2 && y < _h - 2) {
+                if (y < sMinY) sMinY = y;
+                sMaxY = y;
+                _safeMinX[y] = Math.Min(rMax, rMin + 1);
+                _safeMaxX[y] = Math.Max(_safeMinX[y], rMax - 1);
+            } else {
+                _safeMinX[y] = _w / 2;
+                _safeMaxX[y] = _w / 2;
+            }
+        }
+        _safeMinY = sMaxY >= sMinY ? sMinY : 2;
+        _safeMaxY = sMaxY >= sMinY ? sMaxY : _h - 3;
+
         _h1 = new float[_w * _h];
         _h2 = new float[_w * _h];
         _frame = new byte[len];
@@ -892,75 +935,124 @@ public sealed class LiquidWaterSession {
         return r0 + (r1 - r0) * ty;
     }
 
-    private static void SafeClampSample(byte[] mask, int w, int h, float origX, float origY, ref float sx, ref float sy) {
-        for (int s = 0; s < 3; s++) {
-            int ix = (int)(sx + 0.5f);
-            int iy = (int)(sy + 0.5f);
-            if (ix >= 2 && ix < w - 2 && iy >= 2 && iy < h - 2) {
-                int idx = iy * w + ix;
-                if (mask[idx] >= 245 && mask[idx - 1] >= 220 && mask[idx + 1] >= 220 && mask[idx - w] >= 220 && mask[idx + w] >= 220) {
-                    return;
-                }
-            }
-            sx = origX + (sx - origX) * 0.45f;
-            sy = origY + (sy - origY) * 0.45f;
-        }
-        sx = origX;
-        sy = origY;
+    public bool StepAndRender() {
+        return StepAndRender(12.0);
     }
 
-    public bool StepAndRender() {
+    public bool StepAndRender(double dtMs) {
         int w = _w, h = _h;
-        float[] curr = _h1;
-        float[] prev = _h2;
         byte[] mask = _mask;
-        float damping = 0.980f;
-        float maxEnergy = 0.0f;
+        const double physDt = 12.0;
+        _physAccum += dtMs;
+        if (_physAccum > 36.0) _physAccum = 36.0;
 
-        for (int y = 1; y < h - 1; y++) {
-            int row = y * w;
-            for (int x = 1; x < w - 1; x++) {
-                int i = row + x;
-                if (mask[i] < 16) {
-                    prev[i] = 0.0f;
-                    continue;
+        bool stepped = false;
+        float maxEnergy = 0.0f;
+        int dMinY = h, dMaxY = -1;
+
+        while (_physAccum >= physDt) {
+            _physAccum -= physDt;
+            stepped = true;
+            float[] c = _h1;
+            float[] pBuf = _h2;
+            float damping = 0.985f;
+            maxEnergy = 0.0f;
+            dMinY = h; dMaxY = -1;
+
+            for (int y = 1; y < h - 1; y++) {
+                int row = y * w;
+                float rowMax = 0.0f;
+                for (int x = 1; x < w - 1; x++) {
+                    int i = row + x;
+                    if (mask[i] < 16) {
+                        pBuf[i] = 0.0f;
+                        continue;
+                    }
+                    float sum = (c[i - 1] + c[i + 1] + c[i - w] + c[i + w]) * 0.38f
+                              + (c[i - w - 1] + c[i - w + 1] + c[i + w - 1] + c[i + w + 1]) * 0.12f;
+                    float next = (sum - pBuf[i]) * damping;
+                    if (mask[i - 1] < 128 || mask[i + 1] < 128 || mask[i - w] < 128 || mask[i + w] < 128) {
+                        next *= 0.88f;
+                    }
+                    if (next > 22.0f) next = 22.0f; else if (next < -22.0f) next = -22.0f;
+                    pBuf[i] = next;
+                    float absV = next < 0.0f ? -next : next;
+                    if (absV > rowMax) rowMax = absV;
                 }
-                // 9-point isotropic Laplacian wave stencil (zero diamond artifact)
-                float sum = (curr[i - 1] + curr[i + 1] + curr[i - w] + curr[i + w]) * 0.38f
-                          + (curr[i - w - 1] + curr[i - w + 1] + curr[i + w - 1] + curr[i + w + 1]) * 0.12f;
-                float next = (sum - prev[i]) * damping;
-                // Gentle edge sponge to prevent ringing at the curved glass rim
-                if (mask[i - 1] < 128 || mask[i + 1] < 128 || mask[i - w] < 128 || mask[i + w] < 128) {
-                    next *= 0.88f;
+                if (rowMax > 0.004f) {
+                    if (y < dMinY) dMinY = y;
+                    dMaxY = y;
+                    if (rowMax > maxEnergy) maxEnergy = rowMax;
                 }
-                if (next > 22.0f) next = 22.0f; else if (next < -22.0f) next = -22.0f;
-                prev[i] = next;
-                float absV = next < 0.0f ? -next : next;
-                if (absV > maxEnergy) maxEnergy = absV;
+            }
+            _h1 = pBuf;
+            _h2 = c;
+        }
+
+        if (!stepped) {
+            float[] c = _h1;
+            for (int y = 1; y < h - 1; y++) {
+                int row = y * w;
+                for (int x = 1; x < w - 1; x++) {
+                    float v = c[row + x];
+                    float absV = v < 0.0f ? -v : v;
+                    if (absV > 0.004f) {
+                        if (y < dMinY) dMinY = y;
+                        dMaxY = y;
+                        if (absV > maxEnergy) maxEnergy = absV;
+                    }
+                }
             }
         }
 
-        // Swap ping-pong buffers: curr is now newly updated heightfield
-        _h1 = prev;
-        _h2 = curr;
-        curr = _h1;
+        float[] curr = _h1;
+        float[] prev = _h2;
 
         if (maxEnergy < 0.005f) {
             Array.Clear(_h1, 0, _h1.Length);
             Array.Clear(_h2, 0, _h2.Length);
+            _physAccum = 0.0;
+            _prevDirtyMinY = -1;
+            _prevDirtyMaxY = -1;
             IsActive = false;
             _waterImg.Visibility = Visibility.Collapsed;
             return false;
         }
 
+        // Temporal blend factor [0..1] for butter-smooth 120/144/165/240Hz display VSync without changing wave speed
+        float alpha = (float)(_physAccum / physDt);
+        if (alpha < 0.0f) alpha = 0.0f; else if (alpha > 1.0f) alpha = 1.0f;
+        float invAlpha = 1.0f - alpha;
+
+        int padY = Math.Max(4, (int)Math.Ceiling(10.0f * _scale));
+        int renderMinY = dMaxY >= dMinY ? Math.Max(0, dMinY - padY) : 0;
+        int renderMaxY = dMaxY >= dMinY ? Math.Min(h - 1, dMaxY + padY) : h - 1;
+        int writeMinY = (_prevDirtyMinY >= 0 && _prevDirtyMinY < renderMinY) ? _prevDirtyMinY : renderMinY;
+        int writeMaxY = (_prevDirtyMaxY >= 0 && _prevDirtyMaxY > renderMaxY) ? _prevDirtyMaxY : renderMaxY;
+        _prevDirtyMinY = renderMinY;
+        _prevDirtyMaxY = renderMaxY;
+
         byte[] src = Btn.IsPressed ? _pressPx : (Btn.IsMouseOver ? _hovPx : _normPx);
         byte[] dst = _frame;
+        if (writeMinY > 0) {
+            Buffer.BlockCopy(src, 0, dst, 0, writeMinY * w * 4);
+        }
+        if (writeMaxY < h - 1) {
+            int tailStart = (writeMaxY + 1) * w * 4;
+            Buffer.BlockCopy(src, tailStart, dst, tailStart, dst.Length - tailStart);
+        }
+
         float refractPx = 7.4f * _scale;
         float dispPx = 0.62f * _scale;
+        float sMinY = (float)_safeMinY;
+        float sMaxY = (float)_safeMaxY;
+        int[] rMinArr = _safeMinX;
+        int[] rMaxArr = _safeMaxX;
+        int rowCount = writeMaxY - writeMinY + 1;
 
-        for (int y = 0; y < h; y++) {
+        Action<int> renderRow = y => {
             int row = y * w;
-            bool innerY = (y > 0 && y < h - 1);
+            bool innerY = (y > 2 && y < h - 3);
             for (int x = 0; x < w; x++) {
                 int i = row + x;
                 int p = i * 4;
@@ -969,20 +1061,23 @@ public sealed class LiquidWaterSession {
                     dst[p] = 0; dst[p + 1] = 0; dst[p + 2] = 0; dst[p + 3] = 0;
                     continue;
                 }
-                if (!innerY || x <= 2 || x >= w - 3 || y <= 2 || y >= h - 3) {
+                if (!innerY || x <= 2 || x >= w - 3) {
                     dst[p] = src[p]; dst[p + 1] = src[p + 1]; dst[p + 2] = src[p + 2]; dst[p + 3] = src[p + 3];
                     continue;
                 }
 
-                float rawNx = (curr[i - 1] - curr[i + 1]) * 0.46f;
-                float rawNy = (curr[i - w] - curr[i + w]) * 0.46f;
+                float hL = prev[i - 1] * invAlpha + curr[i - 1] * alpha;
+                float hR = prev[i + 1] * invAlpha + curr[i + 1] * alpha;
+                float hU = prev[i - w] * invAlpha + curr[i - w] * alpha;
+                float hD = prev[i + w] * invAlpha + curr[i + w] * alpha;
+                float rawNx = (hL - hR) * 0.46f;
+                float rawNy = (hU - hD) * 0.46f;
                 float rawS2 = rawNx * rawNx + rawNy * rawNy;
                 if (rawS2 < 0.00008f) {
                     dst[p] = src[p]; dst[p + 1] = src[p + 1]; dst[p + 2] = src[p + 2]; dst[p + 3] = src[p + 3];
                     continue;
                 }
 
-                // Soft liquid slope limiter keeps wave crests silky & fluid rather than hard chrome ridges
                 float softComp = 1.0f / (1.0f + 0.28f * rawS2);
                 float nx = rawNx * softComp;
                 float ny = rawNy * softComp;
@@ -992,20 +1087,29 @@ public sealed class LiquidWaterSession {
                 float rMul = nearRim ? 0.25f : 1.0f;
                 float sx = x + nx * refractPx * rMul;
                 float sy = y + ny * refractPx * rMul;
-                SafeClampSample(mask, w, h, x, y, ref sx, ref sy);
+                if (sy < sMinY) sy = sMinY; else if (sy > sMaxY) sy = sMaxY;
+                int syRow = (int)(sy + 0.5f);
+                float rowMin = (float)rMinArr[syRow];
+                float rowMax = (float)rMaxArr[syRow];
+                if (sx < rowMin) sx = rowMin; else if (sx > rowMax) sx = rowMax;
 
-                float sxB = sx - nx * dispPx * rMul;
-                float syB = sy - ny * dispPx * rMul;
-                float sxR = sx + nx * dispPx * rMul;
-                float syR = sy + ny * dispPx * rMul;
-                SafeClampSample(mask, w, h, sx, sy, ref sxB, ref syB);
-                SafeClampSample(mask, w, h, sx, sy, ref sxR, ref syR);
+                float dxC = nx * dispPx * rMul;
+                float dyC = ny * dispPx * rMul;
+                float sxB = sx - dxC; float syB = sy - dyC;
+                float sxR = sx + dxC; float syR = sy + dyC;
+                if (syB < sMinY) syB = sMinY; else if (syB > sMaxY) syB = sMaxY;
+                int syBRow = (int)(syB + 0.5f);
+                float bMin = (float)rMinArr[syBRow]; float bMax = (float)rMaxArr[syBRow];
+                if (sxB < bMin) sxB = bMin; else if (sxB > bMax) sxB = bMax;
+                if (syR < sMinY) syR = sMinY; else if (syR > sMaxY) syR = sMaxY;
+                int syRRow = (int)(syR + 0.5f);
+                float rMin = (float)rMinArr[syRRow]; float rMax = (float)rMaxArr[syRRow];
+                if (sxR < rMin) sxR = rMin; else if (sxR > rMax) sxR = rMax;
 
                 float b = SampleChan(src, w, h, sxB, syB, 0);
                 float g = SampleChan(src, w, h, sx, sy, 1);
                 float r = SampleChan(src, w, h, sxR, syR, 2);
 
-                // Adaptive contrast optics: crisp sky-cyan glints over dark glass + liquid refraction over bright glass
                 float slopeMag = (float)Math.Sqrt(slope2);
                 float invLen = 1.0f / (float)Math.Sqrt(slope2 + 1.0f);
                 float nzx = nx * invLen;
@@ -1035,7 +1139,8 @@ public sealed class LiquidWaterSession {
                     shadow = (-lightDot) * shGain;
                 }
 
-                float lap = curr[i] - (curr[i - 1] + curr[i + 1] + curr[i - w] + curr[i + w]) * 0.25f;
+                float hC = prev[i] * invAlpha + curr[i] * alpha;
+                float lap = hC - (hL + hR + hU + hD) * 0.25f;
                 float caustic = lap > 0.0f ? (lap * 0.55f > 1.0f ? 0.62f : lap * 0.55f * 0.62f) : 0.0f;
 
                 float waterTint = slopeMag * 0.065f;
@@ -1062,9 +1167,15 @@ public sealed class LiquidWaterSession {
                 dst[p + 2] = (byte)ri;
                 dst[p + 3] = a;
             }
+        };
+
+        if (w * rowCount >= 6500) {
+            Parallel.For(writeMinY, writeMaxY + 1, _waterParOpts, renderRow);
+        } else {
+            for (int y = writeMinY; y <= writeMaxY; y++) renderRow(y);
         }
 
-        _wb.WritePixels(new Int32Rect(0, 0, w, h), dst, w * 4, 0);
+        _wb.WritePixels(new Int32Rect(0, writeMinY, w, rowCount), dst, w * 4, writeMinY * w * 4);
         return true;
     }
 }
@@ -1073,25 +1184,46 @@ public static class LiquidWaterManager {
     private static readonly List<LiquidWaterSession> _sessions = new List<LiquidWaterSession>();
     private static bool _hooked = false;
     private static long _lastTicks = 0;
+    private static TimeSpan _lastRenderTime = TimeSpan.MinValue;
 
     public static void EnsureRunning() {
         if (_hooked) return;
         _hooked = true;
         _lastTicks = Stopwatch.GetTimestamp();
+        _lastRenderTime = TimeSpan.MinValue;
         CompositionTarget.Rendering += OnRendering;
     }
 
+    public static void Detach(params Button[] btns) {
+        if (btns == null) return;
+        for (int b = 0; b < btns.Length; b++) {
+            var target = btns[b];
+            if (target == null) continue;
+            for (int i = _sessions.Count - 1; i >= 0; i--) {
+                if (ReferenceEquals(_sessions[i].Btn, target)) {
+                    _sessions.RemoveAt(i);
+                }
+            }
+        }
+    }
+
     private static void OnRendering(object sender, EventArgs e) {
+        var re = e as RenderingEventArgs;
+        if (re != null) {
+            if (re.RenderingTime == _lastRenderTime) return;
+            _lastRenderTime = re.RenderingTime;
+        }
         long now = Stopwatch.GetTimestamp();
-        double elapsedMs = (now - _lastTicks) * 1000.0 / Stopwatch.Frequency;
-        if (elapsedMs < 15.0) return;
+        double dtMs = (now - _lastTicks) * 1000.0 / Stopwatch.Frequency;
         _lastTicks = now;
+        if (dtMs > 45.0) dtMs = 45.0;
+        else if (dtMs < 1.0) dtMs = 1.0;
 
         bool anyActive = false;
         for (int i = 0; i < _sessions.Count; i++) {
             var s = _sessions[i];
             if (!s.IsActive) continue;
-            if (s.StepAndRender()) anyActive = true;
+            if (s.StepAndRender(dtMs)) anyActive = true;
         }
         if (!anyActive && _hooked) {
             _hooked = false;
@@ -1792,7 +1924,7 @@ $winTitle = "Antigravity $($script:ExpectedVersion) — Liquid Glass"
                 <Image x:Name="ImgNorm" Stretch="Fill" Source="{Binding Tag.Normal, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgHov" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Hover, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgPress" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Pressed, RelativeSource={RelativeSource TemplatedParent}}"/>
-                <Image x:Name="ImgWater" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <Image x:Name="ImgWater" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="LowQuality"/>
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" Effect="{StaticResource AmbientTextHalo}"/>
             </Grid>
             <ControlTemplate.Triggers>
@@ -2344,9 +2476,19 @@ function Open-ConflictsDialog([bool]$AutoSelect = $false, [bool]$ElevateIfPossib
         Show-ResultModal 'Проверка недоступна' 'Файл проверки старых модов (Conflicts.ps1) не найден.' $true
         return
     }
+    $curPath = $PathBox.Text.Trim().TrimEnd('\')
+    if (-not $ElevateIfPossible) {
+        try {
+            $execArgs = @{ OwnerWindow = $win; AppPath = $curPath; EngineDll = $glassDllPath }
+            if ($AutoSelect) { $execArgs['AutoSelect'] = $true }
+            & $conflicts @execArgs
+            return
+        } catch {
+            # Fallback to child process if in-process launch throws
+        }
+    }
     $argsList = @('-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', "`"$conflicts`"")
     if ($AutoSelect) { $argsList += '-AutoSelect' }
-    $curPath = $PathBox.Text.Trim().TrimEnd('\')
     if (-not [string]::IsNullOrWhiteSpace($curPath)) {
         $argsList += @('-AppPath', "`"$curPath`"")
     }
@@ -2599,6 +2741,8 @@ $win.Add_ContentRendered({
     if (-not $script:InitialStatusDone) {
         $script:InitialStatusDone = $true
         Start-LiveStatusCheck
+        $confWarmPath = Join-Path $glassCacheDir ("TexCache_Conflicts_" + $csTag + "_" + $wpTag + "_780x560_" + ([int][Math]::Round($renderScale * 100)).ToString() + ".bin")
+        [LiquidGlassRenderer]::WarmConflictsCacheAsync(780, 560, $renderScale, $PSScriptRoot, $confWarmPath)
     }
     if ($SkipConflictScan -or $script:ConflictScanDone) { return }
     $script:ConflictScanDone = $true
