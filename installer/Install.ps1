@@ -188,21 +188,21 @@ public static class LiquidGlassRenderer {
                                 double rf = r, gf = gr, bf = b;
                                 if (rf > 0.0 || gf > 0.0 || bf > 0.0) {
                                     double lum = 0.2126 * rf + 0.7152 * gf + 0.0722 * bf;
-                                    double exp = 0.76;
-                                    if (lum > 145.0) {
-                                        exp /= (1.0 + ((lum - 145.0) / 110.0) * 0.48);
+                                    double exp = 0.90;
+                                    if (lum > 180.0) {
+                                        exp /= (1.0 + ((lum - 180.0) / 95.0) * 0.42);
                                     }
                                     rf *= exp; gf *= exp; bf *= exp;
 
                                     double l2 = 0.2126 * rf + 0.7152 * gf + 0.0722 * bf;
-                                    rf = l2 + (rf - l2) * 1.10;
-                                    gf = l2 + (gf - l2) * 1.10;
-                                    bf = l2 + (bf - l2) * 1.10;
+                                    rf = l2 + (rf - l2) * 1.14;
+                                    gf = l2 + (gf - l2) * 1.14;
+                                    bf = l2 + (bf - l2) * 1.14;
 
                                     double vNorm = (double)y / Math.Max(1, h - 1);
-                                    double topDim = (1.0 - SmoothStep(0.0, 0.22, vNorm)) * 0.34;
-                                    double botDim = SmoothStep(0.74, 1.0, vNorm) * 0.68;
-                                    double keep = 1.0 - (0.12 + topDim + botDim);
+                                    double topDim = (1.0 - SmoothStep(0.0, 0.16, vNorm)) * 0.18;
+                                    double botDim = SmoothStep(0.82, 1.0, vNorm) * 0.44;
+                                    double keep = 1.0 - (0.04 + topDim + botDim);
                                     rf *= keep; gf *= keep; bf *= keep;
                                 }
                                 bg[dOff + x * 3]     = (float)(rf < 0.0 ? 0.0 : (rf > 255.0 ? 255.0 : rf));
@@ -255,24 +255,26 @@ public static class LiquidGlassRenderer {
         return a;
     }
 
-    // Crystal-clear iOS 26/27 Liquid Glass shader: ZERO dark mud, sharp Snell meniscus refraction, true RGB dispersion, razor-sharp 1px Fresnel rim
+    // Crystal-clear iOS 27 Liquid Glass shader: convex optical bevel, adaptive scrim, TIR rim, diagonal catchlights & bottom caustic
     private static void RenderGlassPixel(float[] rawBg, float[] microBg, int pw, int ph, double x, double y,
         double d, double nx, double ny, double vy, double scale,
         double bevel, double refract, double chroma,
-        double tintR, double tintG, double tintB, double tintAlpha,
-        double specBoost, double minCrisp, out double rOut, out double gOut, out double bOut) {
+        double tintR, double tintG, double tintB,
+        double botTintR, double botTintG, double botTintB, double tintAlpha,
+        double specBoost, double minCrisp, double satBoost, double causticStrength,
+        out double rOut, out double gOut, out double bOut) {
 
         double edge = Clamp01(1.0 + d / bevel);
-        double slope = Math.Pow(edge, 3.1);
+        double slope = Math.Pow(edge, 1.85);
         double disp = refract * slope;
-        double chEdge = edge > 0.45 ? Math.Pow((edge - 0.45) / 0.55, 1.8) : 0.0;
+        double chEdge = edge > 0.50 ? Math.Pow((edge - 0.50) / 0.50, 1.7) : 0.0;
         double ch = chroma * chEdge;
 
         double sx = x - nx * disp;
         double sy = y - ny * disp;
         double dummy1, dummy2;
 
-        // Sharp unblurred background in edge meniscus; crisp micro-clarity or frosted interior
+        // Crisp background in refracted lens meniscus; silky blur in body under text
         double rRaw, gRaw, bRaw;
         SampleRgb(rawBg, pw, ph, sx - nx * ch, sy - ny * ch, out rRaw, out dummy1, out dummy2);
         SampleRgb(rawBg, pw, ph, sx, sy, out dummy1, out gRaw, out dummy2);
@@ -288,40 +290,87 @@ public static class LiquidGlassRenderer {
         double gg = gMicro * (1.0 - crispWeight) + gRaw * crispWeight;
         double bb = bMicro * (1.0 - crispWeight) + bRaw * crispWeight;
 
-        // Clean optical saturation boost without muting or darkening colors
+        // Apple Vibrancy optical saturation boost
         double lum = 0.2126 * rr + 0.7152 * gg + 0.0722 * bb;
-        double sat = 1.16;
-        rr = lum + (rr - lum) * sat;
-        gg = lum + (gg - lum) * sat;
-        bb = lum + (bb - lum) * sat;
+        rr = lum + (rr - lum) * satBoost;
+        gg = lum + (gg - lum) * satBoost;
+        bb = lum + (bb - lum) * satBoost;
+        if (rr < 0.0) rr = 0.0; if (gg < 0.0) gg = 0.0; if (bb < 0.0) bb = 0.0;
 
-        // Pure clear optical tint (air-glass Fresnel reflection or Apple sapphire glass tint)
-        double gr = rr * (1.0 - tintAlpha) + tintR * tintAlpha;
-        double gg2 = gg * (1.0 - tintAlpha) + tintG * tintAlpha;
-        double gb = bb * (1.0 - tintAlpha) + tintB * tintAlpha;
+        double effR = tintR * (1.0 - vy) + botTintR * vy;
+        double effG = tintG * (1.0 - vy) + botTintG * vy;
+        double effB = tintB * (1.0 - vy) + botTintB * vy;
+        double localTint = tintAlpha * (1.0 - 0.78 * Math.Pow(edge, 1.35));
 
-        // Ultra-subtle top meniscus reflection (no milky haze across body)
-        double dome = Math.Exp(-vy * 5.2) * (0.065 + 0.045 * specBoost);
-        gr += (255.0 - gr) * dome;
-        gg2 += (255.0 - gg2) * dome;
-        gb += (255.0 - gb) * dome;
+        double gr, gg2, gb;
+        if (tintR < 60.0 && tintB < 80.0 && tintAlpha > 0.01) {
+            double bodyLum = 0.2126 * rr + 0.7152 * gg + 0.0722 * bb;
+            double centerMask = 1.0 - slope;
+            double darkSpace = 1.0 - SmoothStep(15.0, 75.0, bodyLum);
+            double glassBodyLift = darkSpace * (8.0 + (1.0 - vy) * 5.0) * (0.45 + 0.55 * (1.0 - edge * 0.5));
+            double maxCenterLum = (satBoost > 1.42) ? 112.0 : 98.0;
+            if (bodyLum > 115.0) {
+                double tOver = (bodyLum - 115.0) / 140.0;
+                double targetLum = 115.0 - (115.0 - maxCenterLum) * Math.Min(1.0, tOver * 1.15);
+                double compLum = bodyLum * (1.0 - centerMask * 0.88) + Math.Min(bodyLum, targetLum) * (centerMask * 0.88);
+                double sc = compLum / Math.Max(1.0, bodyLum);
+                rr *= sc; gg *= sc; bb *= sc;
+            }
+            double minDarkTint = (tintAlpha >= 0.55) ? 0.55 : 0.28;
+            double adaptedTint = localTint * (minDarkTint + (1.0 - minDarkTint) * SmoothStep(35.0, 150.0, bodyLum));
+            gr  = rr * (1.0 - adaptedTint) + effR * adaptedTint + glassBodyLift * 0.72;
+            gg2 = gg * (1.0 - adaptedTint) + effG * adaptedTint + glassBodyLift * 0.88;
+            gb  = bb * (1.0 - adaptedTint) + effB * adaptedTint + glassBodyLift * 1.12;
+        } else {
+            gr  = rr * (1.0 - localTint) + effR * localTint;
+            gg2 = gg * (1.0 - localTint) + effG * localTint;
+            gb  = bb * (1.0 - localTint) + effB * localTint;
+        }
 
-        // Refined 1px iOS 26/27 Fresnel specular rim (135° primary catchlight + 315° internal bounce)
+        // 3D TIR dark internal refraction rim + top meniscus reflection
         double dirSpec = Clamp01((-nx - ny) * 0.70710678);
         double bounceSpec = Clamp01((nx + ny) * 0.70710678);
-        double rimLine = SmoothStep(-1.35 * scale, -0.15 * scale, d);
-        double rimWeight = rimLine * (0.09 + (0.46 + 0.16 * specBoost) * Math.Pow(dirSpec, 1.75) + 0.18 * Math.Pow(bounceSpec, 2.1));
-        if (rimWeight > 0.70) rimWeight = 0.70;
+        double tirBand = SmoothStep(-6.0 * scale, -3.8 * scale, d) * (1.0 - SmoothStep(-2.6 * scale, -1.6 * scale, d));
+        double tirShade = tirBand * (0.10 + 0.12 * (1.0 - dirSpec));
+        gr *= (1.0 - tirShade); gg2 *= (1.0 - tirShade); gb *= (1.0 - tirShade);
 
-        gr = gr * (1.0 - rimWeight) + 255.0 * rimWeight;
+        double dome = Math.Exp(-vy * 5.0) * (0.045 + 0.04 * specBoost);
+        if (dome > 0.0) {
+            gr  += (255.0 - gr) * dome;
+            gg2 += (255.0 - gg2) * dome;
+            gb  += (255.0 - gb) * dome;
+        }
+
+        // Bottom inner caustic arc
+        if (causticStrength > 0.01 && vy > 0.62) {
+            double botArc = SmoothStep(0.62, 0.96, vy) * (0.35 + 0.65 * SmoothStep(0.15, 0.85, edge));
+            double glow = botArc * causticStrength;
+            if (tintB > 180.0 || botTintB > 180.0) {
+                gr += glow * 14.0; gg2 += glow * 52.0; gb += glow * 72.0;
+            } else {
+                gr += glow * 26.0; gg2 += glow * 34.0; gb += glow * 44.0;
+            }
+        }
+
+        // Soft 4.5px inner specular bloom near bright corners
+        double innerBloom = SmoothStep(-4.8 * scale, -0.4 * scale, d) * (0.18 * Math.Pow(dirSpec, 2.0) + 0.05 * Math.Pow(bounceSpec, 2.2));
+        gr  = gr * (1.0 - innerBloom) + 255.0 * innerBloom;
+        gg2 = gg2 * (1.0 - innerBloom) + 255.0 * innerBloom;
+        gb  = gb * (1.0 - innerBloom) + 255.0 * innerBloom;
+
+        // Sharp 1.1px Apple diagonal catchlights (135° primary + 315° secondary)
+        double rimLine = SmoothStep(-1.35 * scale, -0.10 * scale, d);
+        double rimWeight = rimLine * (0.08 + (0.82 + 0.10 * specBoost) * Math.Pow(dirSpec, 2.4) + 0.50 * Math.Pow(bounceSpec, 2.8));
+        if (rimWeight > 0.92) rimWeight = 0.92;
+        gr  = gr * (1.0 - rimWeight) + 255.0 * rimWeight;
         gg2 = gg2 * (1.0 - rimWeight) + 255.0 * rimWeight;
-        gb = gb * (1.0 - rimWeight) + 255.0 * rimWeight;
+        gb  = gb * (1.0 - rimWeight) + 255.0 * rimWeight;
 
-        // Subtle refractive dispersion glint strictly on the outer bevel when chroma > 0.01
+        // Subtle refractive dispersion glint strictly on the outer bevel
         if (chroma > 0.01) {
-            double prismLine = SmoothStep(-2.2 * scale, -0.6 * scale, d) * (1.0 - SmoothStep(-0.6 * scale, 0.2 * scale, d));
-            gr += prismLine * (Math.Max(0.0, -nx) * 7.5 + Math.Max(0.0, -ny) * 4.0);
-            gb += prismLine * (Math.Max(0.0, nx) * 8.5 + Math.Max(0.0, ny) * 4.5);
+            double prismLine = SmoothStep(-2.1 * scale, -0.5 * scale, d) * (1.0 - SmoothStep(-0.4 * scale, 0.25 * scale, d));
+            gr += prismLine * (Math.Max(0.0, -nx) * 11.0 + Math.Max(0.0, -ny) * 6.0);
+            gb += prismLine * (Math.Max(0.0, nx) * 13.0 + Math.Max(0.0, ny) * 7.0);
         }
 
         rOut = gr; gOut = gg2; bOut = gb;
@@ -354,10 +403,6 @@ public static class LiquidGlassRenderer {
         double vCx = (vpnX + vpnW * 0.5) * scale, vCy = (vpnY + vpnH * 0.5) * scale;
         double vHw = vpnW * 0.5 * scale, vHh = vpnH * 0.5 * scale, vRad = vpnR * scale;
 
-        double bevel = 15.0 * scale;
-        double refract = 20.0 * scale;
-        double chroma = 4.6 * scale;
-
         Parallel.For(0, ph, ParallelOpts(), y => {
             for (int x = 0; x < pw; x++) {
                 double dw = SdSquircleBox(x, y, wCx, wCy, wHw, wHh, wRad);
@@ -379,13 +424,29 @@ public static class LiquidGlassRenderer {
                 double g = rawBg[bIdx + 1];
                 double b = rawBg[bIdx + 2];
 
-                // Knife-sharp outer window glass bezel
-                double winRim = SmoothStep(-1.3 * scale, 0.0, dw) * (1.0 - SmoothStep(-0.2 * scale, 0.5, dw));
-                if (winRim > 0.0) {
+                // Delicate outer glass bevel on the monolithic window plate
+                if (dw > -8.0 * scale) {
                     double nx, ny;
                     SquircleNormal(x, y, wCx, wCy, wHw, wHh, wRad, out nx, out ny);
-                    double spec = Math.Pow(Clamp01((-nx - ny) * 0.707 * 0.5 + 0.5), 1.6);
-                    double rimAlpha = (0.10 + 0.28 * spec) * winRim;
+                    double winEdge = Clamp01(1.0 + dw / (7.0 * scale));
+                    double winSlope = Math.Pow(winEdge, 2.1);
+                    if (winSlope > 0.001) {
+                        double wsx = x - nx * (4.5 * scale * winSlope);
+                        double wsy = y - ny * (4.5 * scale * winSlope);
+                        double wch = 0.75 * scale * winSlope;
+                        double rW, gW, bW, dmy;
+                        SampleRgb(rawBg, pw, ph, wsx - nx * wch, wsy - ny * wch, out rW, out dmy, out dmy);
+                        SampleRgb(rawBg, pw, ph, wsx, wsy, out dmy, out gW, out dmy);
+                        SampleRgb(rawBg, pw, ph, wsx + nx * wch, wsy + ny * wch, out dmy, out dmy, out bW);
+                        r = r * (1.0 - winSlope) + rW * winSlope;
+                        g = g * (1.0 - winSlope) + gW * winSlope;
+                        b = b * (1.0 - winSlope) + bW * winSlope;
+                    }
+                    double winDir = Clamp01((-nx - ny) * 0.70710678);
+                    double winBounce = Clamp01((nx + ny) * 0.70710678);
+                    double winBloom = SmoothStep(-4.2 * scale, -0.3 * scale, dw) * (0.12 * Math.Pow(winDir, 2.2) + 0.04 * Math.Pow(winBounce, 2.5));
+                    double winRim = SmoothStep(-1.3 * scale, -0.05 * scale, dw);
+                    double rimAlpha = Clamp01(winBloom + winRim * (0.07 + 0.62 * Math.Pow(winDir, 2.2) + 0.34 * Math.Pow(winBounce, 2.6)));
                     r = r * (1.0 - rimAlpha) + 255.0 * rimAlpha;
                     g = g * (1.0 - rimAlpha) + 255.0 * rimAlpha;
                     b = b * (1.0 - rimAlpha) + 255.0 * rimAlpha;
@@ -405,7 +466,7 @@ public static class LiquidGlassRenderer {
                         double vy = Clamp01((y - (cCy - cHh)) / (2.0 * cHh));
                         double gr, gg2, gb;
                         RenderGlassPixel(rawBg, microBg, pw, ph, x, y, dc, nx, ny, vy, scale,
-                            bevel, refract, chroma, 240.0, 248.0, 255.0, 0.035, 0.0, 0.72,
+                            12.0 * scale, 14.0 * scale, 1.4 * scale, 14.0, 20.0, 34.0, 14.0, 20.0, 34.0, 0.16, 0.02, 0.22, 1.38, 0.15,
                             out gr, out gg2, out gb);
                         r = r * (1.0 - cardMask) + gr * cardMask;
                         g = g * (1.0 - cardMask) + gg2 * cardMask;
@@ -413,7 +474,7 @@ public static class LiquidGlassRenderer {
                     }
                 }
 
-                // Frosted Dark Glass Content Layer cards (path bar, status card, VPN card)
+                // Tinted Liquid Glass Content Cards (path bar, status card, VPN card)
                 double dp = SdSquircleBox(x, y, pCx, pCy, pHw, pHh, pRad);
                 double ds = SdSquircleBox(x, y, sCx, sCy, sHw, sHh, sRad);
                 double dIn = dp;
@@ -434,20 +495,38 @@ public static class LiquidGlassRenderer {
                     double vyIn = Clamp01((y - (iCy - iHh)) / (2.0 * iHh));
                     double ir, ig, ib;
                     RenderGlassPixel(rawBg, microBg, pw, ph, x, y, dIn, nx, ny, vyIn, scale,
-                        7.0 * scale, 1.5 * scale, 0.0, 10.0, 15.0, 26.0, 0.56, -0.08, 0.02,
+                        11.5 * scale, 9.5 * scale, 0.85 * scale, 12.0, 18.0, 32.0, 12.0, 18.0, 32.0, 0.34, 0.04, 0.14, 1.38, 0.18,
                         out ir, out ig, out ib);
                     r = r * (1.0 - m) + ir * m;
                     g = g * (1.0 - m) + ig * m;
                     b = b * (1.0 - m) + ib * m;
                 }
 
-                int bi = (int)Math.Round(b); if (bi < 0) bi = 0; if (bi > 255) bi = 255;
-                int gi = (int)Math.Round(g); if (gi < 0) gi = 0; if (gi > 255) gi = 255;
-                int ri = (int)Math.Round(r); if (ri < 0) ri = 0; if (ri > 255) ri = 255;
-                outBytes[pIdx] = (byte)bi;
-                outBytes[pIdx + 1] = (byte)gi;
-                outBytes[pIdx + 2] = (byte)ri;
-                outBytes[pIdx + 3] = (byte)Math.Round(winMask * 255.0);
+                if (dw > -0.5) {
+                    double shA = Math.Exp(-Math.Max(0.0, dw) / (6.0 * scale)) * 0.62;
+                    double totA = winMask + (1.0 - winMask) * shA;
+                    if (totA <= 0.001) {
+                        outBytes[pIdx] = 0; outBytes[pIdx + 1] = 0; outBytes[pIdx + 2] = 0; outBytes[pIdx + 3] = 0;
+                        continue;
+                    }
+                    double invA = winMask / totA;
+                    int bi = (int)Math.Round(b * invA); if (bi < 0) bi = 0; if (bi > 255) bi = 255;
+                    int gi = (int)Math.Round(g * invA); if (gi < 0) gi = 0; if (gi > 255) gi = 255;
+                    int ri = (int)Math.Round(r * invA); if (ri < 0) ri = 0; if (ri > 255) ri = 255;
+                    outBytes[pIdx] = (byte)bi;
+                    outBytes[pIdx + 1] = (byte)gi;
+                    outBytes[pIdx + 2] = (byte)ri;
+                    outBytes[pIdx + 3] = (byte)Math.Round(Clamp01(totA) * 255.0);
+                    continue;
+                }
+
+                int bi2 = (int)Math.Round(b); if (bi2 < 0) bi2 = 0; if (bi2 > 255) bi2 = 255;
+                int gi2 = (int)Math.Round(g); if (gi2 < 0) gi2 = 0; if (gi2 > 255) gi2 = 255;
+                int ri2 = (int)Math.Round(r); if (ri2 < 0) ri2 = 0; if (ri2 > 255) ri2 = 255;
+                outBytes[pIdx] = (byte)bi2;
+                outBytes[pIdx + 1] = (byte)gi2;
+                outBytes[pIdx + 2] = (byte)ri2;
+                outBytes[pIdx + 3] = 255;
             }
         });
 
@@ -469,7 +548,6 @@ public static class LiquidGlassRenderer {
         double cx = pw * 0.5, cy = ph * 0.5;
         double pad = 8.0 * scale;
         double hw = cx - pad, hh = cy - pad, rad = cornerRadius * scale;
-        double bevel = 16.0 * scale;
 
         Parallel.For(0, ph, ParallelOpts(), y => {
             for (int x = 0; x < pw; x++) {
@@ -492,16 +570,34 @@ public static class LiquidGlassRenderer {
 
                 double gr, gg2, gb;
                 RenderGlassPixel(rawBg, microBg, sw, sh, offX + x, offY + y, d, nx, ny, vy, scale,
-                    9.0 * scale, 5.0 * scale, 0.45 * scale,
-                    9.0, 14.0, 26.0, 0.72, 0.06, 0.04, out gr, out gg2, out gb);
+                    11.5 * scale, 8.5 * scale, 0.75 * scale,
+                    9.0, 14.0, 26.0, 9.0, 14.0, 26.0, 0.64, 0.06, 0.08, 1.32, 0.15, out gr, out gg2, out gb);
 
-                int ri = (int)Math.Round(gr); if (ri < 0) ri = 0; if (ri > 255) ri = 255;
-                int gi = (int)Math.Round(gg2); if (gi < 0) gi = 0; if (gi > 255) gi = 255;
-                int bi = (int)Math.Round(gb); if (bi < 0) bi = 0; if (bi > 255) bi = 255;
-                buf[idx] = (byte)bi;
-                buf[idx + 1] = (byte)gi;
-                buf[idx + 2] = (byte)ri;
-                buf[idx + 3] = (byte)Math.Round(mask * 255.0);
+                if (d > -0.5) {
+                    double shA = Math.Exp(-Math.Max(0.0, d) / (3.4 * scale)) * 0.58;
+                    double totA = mask + (1.0 - mask) * shA;
+                    if (totA <= 0.001) {
+                        buf[idx] = 0; buf[idx + 1] = 0; buf[idx + 2] = 0; buf[idx + 3] = 0;
+                        continue;
+                    }
+                    double invA = mask / totA;
+                    int ri = (int)Math.Round(gr * invA); if (ri < 0) ri = 0; if (ri > 255) ri = 255;
+                    int gi = (int)Math.Round(gg2 * invA); if (gi < 0) gi = 0; if (gi > 255) gi = 255;
+                    int bi = (int)Math.Round(gb * invA); if (bi < 0) bi = 0; if (bi > 255) bi = 255;
+                    buf[idx] = (byte)bi;
+                    buf[idx + 1] = (byte)gi;
+                    buf[idx + 2] = (byte)ri;
+                    buf[idx + 3] = (byte)Math.Round(Clamp01(totA) * 255.0);
+                    continue;
+                }
+
+                int ri2 = (int)Math.Round(gr); if (ri2 < 0) ri2 = 0; if (ri2 > 255) ri2 = 255;
+                int gi2 = (int)Math.Round(gg2); if (gi2 < 0) gi2 = 0; if (gi2 > 255) gi2 = 255;
+                int bi2 = (int)Math.Round(gb); if (bi2 < 0) bi2 = 0; if (bi2 > 255) bi2 = 255;
+                buf[idx] = (byte)bi2;
+                buf[idx + 1] = (byte)gi2;
+                buf[idx + 2] = (byte)ri2;
+                buf[idx + 3] = 255;
             }
         });
         var bmp = BitmapSource.Create(pw, ph, 96.0 * scale, 96.0 * scale, PixelFormats.Bgra32, null, buf, pw * 4);
@@ -521,38 +617,47 @@ public static class LiquidGlassRenderer {
 
         byte[] buf = new byte[pw * ph * 4];
         double cx = pw * 0.5, cy = ph * 0.5;
-        double pad = 2.0 * scale;
+        double pad = 2.6 * scale;
         double hw = cx - pad, hh = cy - pad, rad = hh;
         int group = variant / 3;
         int state = variant % 3; // 0=normal, 1=hover, 2=pressed
         bool isPri = (group == 0 || group == 3);
-        double bevel = Math.Min(8.5 * scale, hh * 0.45);
-        double tR, tG, tB, tA, boost, minCrisp, refractPx, chromaPx;
-        if (group == 0) { // Primary CTA ("Установить") — Apple Sapphire Tinted Liquid Glass
-            tR = 10.0; tG = 132.0; tB = 255.0;
-            tA = (state == 1 ? 0.74 : (state == 2 ? 0.50 : 0.62));
-            boost = (state == 1 ? 0.45 : (state == 2 ? -0.15 : 0.14));
-            minCrisp = 0.08; refractPx = 6.5 * scale; chromaPx = 0.65 * scale;
-        } else if (group == 1) { // Secondary ("Восстановить") — Dark Frosted Liquid Glass
-            tR = 14.0; tG = 20.0; tB = 34.0;
-            tA = (state == 1 ? 0.42 : (state == 2 ? 0.66 : 0.54));
-            boost = (state == 1 ? 0.40 : (state == 2 ? -0.14 : 0.06));
-            minCrisp = 0.14; refractPx = 6.5 * scale; chromaPx = 0.75 * scale;
-        } else if (group == 2) { // Mini / Toolbar / VPN / Close pills
-            tR = 16.0; tG = 24.0; tB = 40.0;
-            tA = (state == 1 ? 0.34 : (state == 2 ? 0.62 : 0.48));
-            boost = (state == 1 ? 0.38 : (state == 2 ? -0.14 : 0.06));
-            minCrisp = 0.16; refractPx = 5.0 * scale; chromaPx = 0.55 * scale;
+        double bevel, tR, tG, tB, bR, bG, bB, tA, boost, minCrisp, refractPx, chromaPx, causticSt;
+        if (group == 0) { // Primary CTA ("Установить") — Translucent Sapphire Liquid Glass + cyan caustic arc
+            bevel = Math.Min(13.5 * scale, hh * 0.58);
+            tR = 48.0; tG = 168.0; tB = 255.0;
+            bR = 6.0;  bG = 102.0; bB = 240.0;
+            tA = (state == 1 ? 0.52 : (state == 2 ? 0.38 : 0.44));
+            boost = (state == 1 ? 0.38 : (state == 2 ? -0.14 : 0.12));
+            minCrisp = 0.22; refractPx = 14.5 * scale; chromaPx = 1.6 * scale; causticSt = 0.90;
+        } else if (group == 1) { // Secondary ("Восстановить") — Clear/Tinted Liquid Glass
+            bevel = Math.Min(12.5 * scale, hh * 0.56);
+            tR = 14.0; tG = 22.0; tB = 38.0;
+            bR = tR; bG = tG; bB = tB;
+            tA = (state == 1 ? 0.22 : (state == 2 ? 0.34 : 0.28));
+            boost = (state == 1 ? 0.40 : (state == 2 ? -0.12 : 0.10));
+            minCrisp = 0.28; refractPx = 13.5 * scale; chromaPx = 1.7 * scale; causticSt = 0.55;
+        } else if (group == 2) { // Mini / Toolbar / VPN / Close pills — Crystal Drops
+            bevel = Math.Min(10.5 * scale, hh * 0.56);
+            tR = 16.0; tG = 24.0; tB = 42.0;
+            bR = tR; bG = tG; bB = tB;
+            tA = (state == 1 ? 0.20 : (state == 2 ? 0.34 : 0.24));
+            boost = (state == 1 ? 0.42 : (state == 2 ? -0.12 : 0.10));
+            minCrisp = 0.28; refractPx = 10.5 * scale; chromaPx = 1.6 * scale; causticSt = 0.48;
         } else if (group == 3) { // Modal Primary
-            tR = 10.0; tG = 132.0; tB = 255.0;
-            tA = (state == 1 ? 0.78 : (state == 2 ? 0.52 : 0.66));
-            boost = (state == 1 ? 0.42 : (state == 2 ? -0.14 : 0.12));
-            minCrisp = 0.08; refractPx = 6.0 * scale; chromaPx = 0.55 * scale;
+            bevel = Math.Min(13.0 * scale, hh * 0.56);
+            tR = 44.0; tG = 160.0; tB = 255.0;
+            bR = 6.0;  bG = 98.0;  bB = 235.0;
+            tA = (state == 1 ? 0.56 : (state == 2 ? 0.40 : 0.48));
+            boost = (state == 1 ? 0.36 : (state == 2 ? -0.12 : 0.10));
+            minCrisp = 0.20; refractPx = 13.5 * scale; chromaPx = 1.5 * scale; causticSt = 0.85;
         } else { // Modal Secondary
-            tR = 18.0; tG = 24.0; tB = 38.0;
-            tA = (state == 1 ? 0.44 : (state == 2 ? 0.70 : 0.58));
-            boost = (state == 1 ? 0.34 : (state == 2 ? -0.12 : 0.04));
-            minCrisp = 0.12; refractPx = 5.0 * scale; chromaPx = 0.45 * scale;
+            bevel = Math.Min(12.0 * scale, hh * 0.54);
+            tR = 18.0; tG = 26.0; tB = 44.0;
+            bR = tR; bG = tG; bB = tB;
+            tA = (state == 1 ? 0.24 : (state == 2 ? 0.38 : 0.30));
+            boost = (state == 1 ? 0.36 : (state == 2 ? -0.10 : 0.06));
+            minCrisp = 0.24; refractPx = 11.5 * scale; chromaPx = 1.5 * scale; causticSt = 0.45;
         }
 
         Parallel.For(0, ph, ParallelOpts(), y => {
@@ -577,15 +682,33 @@ public static class LiquidGlassRenderer {
                 double gr, gg2, gb;
                 RenderGlassPixel(rawBg, microBg, sw, sh, offX + x, offY + y, d, nx, ny, vy, scale,
                     bevel, refractPx, chromaPx,
-                    tR, tG, tB, tA, boost, minCrisp, out gr, out gg2, out gb);
+                    tR, tG, tB, bR, bG, bB, tA, boost, minCrisp, 1.48, causticSt, out gr, out gg2, out gb);
 
-                int ri = (int)Math.Round(gr); if (ri < 0) ri = 0; if (ri > 255) ri = 255;
-                int gi = (int)Math.Round(gg2); if (gi < 0) gi = 0; if (gi > 255) gi = 255;
-                int bi = (int)Math.Round(gb); if (bi < 0) bi = 0; if (bi > 255) bi = 255;
-                buf[idx] = (byte)bi;
-                buf[idx + 1] = (byte)gi;
-                buf[idx + 2] = (byte)ri;
-                buf[idx + 3] = (byte)Math.Round(mask * 255.0);
+                if (d > -0.5) {
+                    double shA = Math.Exp(-Math.Max(0.0, d) / (1.8 * scale)) * (isPri ? 0.30 : 0.22);
+                    double totA = mask + (1.0 - mask) * shA;
+                    if (totA <= 0.001) {
+                        buf[idx] = 0; buf[idx + 1] = 0; buf[idx + 2] = 0; buf[idx + 3] = 0;
+                        continue;
+                    }
+                    double invA = mask / totA;
+                    int ri = (int)Math.Round(gr * invA); if (ri < 0) ri = 0; if (ri > 255) ri = 255;
+                    int gi = (int)Math.Round(gg2 * invA); if (gi < 0) gi = 0; if (gi > 255) gi = 255;
+                    int bi = (int)Math.Round(gb * invA); if (bi < 0) bi = 0; if (bi > 255) bi = 255;
+                    buf[idx] = (byte)bi;
+                    buf[idx + 1] = (byte)gi;
+                    buf[idx + 2] = (byte)ri;
+                    buf[idx + 3] = (byte)Math.Round(Clamp01(totA) * 255.0);
+                    continue;
+                }
+
+                int ri2 = (int)Math.Round(gr); if (ri2 < 0) ri2 = 0; if (ri2 > 255) ri2 = 255;
+                int gi2 = (int)Math.Round(gg2); if (gi2 < 0) gi2 = 0; if (gi2 > 255) gi2 = 255;
+                int bi2 = (int)Math.Round(gb); if (bi2 < 0) bi2 = 0; if (bi2 > 255) bi2 = 255;
+                buf[idx] = (byte)bi2;
+                buf[idx + 1] = (byte)gi2;
+                buf[idx + 2] = (byte)ri2;
+                buf[idx + 3] = 255;
             }
         });
         var bmp = BitmapSource.Create(pw, ph, 96.0 * scale, 96.0 * scale, PixelFormats.Bgra32, null, buf, pw * 4);
@@ -696,14 +819,32 @@ public static class LiquidGlassRenderer {
         });
     }
 
+    public static void PruneStaleCacheAsync(string cacheDir, string activeTag) {
+        if (string.IsNullOrEmpty(cacheDir) || string.IsNullOrEmpty(activeTag) || !Directory.Exists(cacheDir)) return;
+        Task.Run(() => {
+            try {
+                string[] files = Directory.GetFiles(cacheDir);
+                for (int i = 0; i < files.Length; i++) {
+                    string f = files[i];
+                    string name = Path.GetFileName(f);
+                    bool isEngine = name.StartsWith("GlassEngine_", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
+                    bool isTex = name.StartsWith("TexCache_", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase);
+                    if ((isEngine || isTex) && name.IndexOf(activeTag, StringComparison.OrdinalIgnoreCase) < 0) {
+                        try { File.Delete(f); } catch {}
+                    }
+                }
+            } catch {}
+        });
+    }
+
     public static object[] RenderAllGuiTextures(int W, int H, double scale, string kitRoot) {
         int pw = (int)Math.Round(W * scale);
         int ph = (int)Math.Round(H * scale);
         float[] rawBg = BuildWallpaper(pw, ph, kitRoot);
         float[] microBg = null;
         float[] pillBg = null;
-        int microRad = Math.Max(9, (int)Math.Round(11.0 * scale));
-        int pillRad = Math.Max(4, (int)Math.Round(5.5 * scale));
+        int microRad = Math.Max(5, (int)Math.Round(6.0 * scale));
+        int pillRad = Math.Max(2, (int)Math.Round(2.8 * scale));
         Parallel.Invoke(ParallelOpts(),
             () => { microBg = MicroBlurWallpaper(rawBg, pw, ph, microRad); },
             () => { pillBg = MicroBlurWallpaper(rawBg, pw, ph, pillRad); }
@@ -745,8 +886,8 @@ public static class LiquidGlassRenderer {
         float[] rawBg = BuildWallpaper(pw, ph, kitRoot);
         float[] microBg = null;
         float[] pillBg = null;
-        int microRad = Math.Max(9, (int)Math.Round(11.0 * scale));
-        int pillRad = Math.Max(4, (int)Math.Round(5.5 * scale));
+        int microRad = Math.Max(5, (int)Math.Round(6.0 * scale));
+        int pillRad = Math.Max(2, (int)Math.Round(2.8 * scale));
         Parallel.Invoke(ParallelOpts(),
             () => { microBg = MicroBlurWallpaper(rawBg, pw, ph, microRad); },
             () => { pillBg = MicroBlurWallpaper(rawBg, pw, ph, pillRad); }
@@ -804,10 +945,19 @@ public sealed class LiquidWaterSession {
     private double _lastX;
     private double _lastY;
     private bool _hasLast;
+    private float _hoverGlow;
+    private float _ptrX = -1000.0f;
+    private float _ptrY = -1000.0f;
+    private float _renderedPtrX = -1000.0f;
+    private float _renderedPtrY = -1000.0f;
+    private float _renderedGlow = -1.0f;
+    private bool _hadWavesLastFrame;
+    private bool _wasPressed;
     private double _physAccum;
     private int _prevDirtyMinY = -1;
     private int _prevDirtyMaxY = -1;
     public bool IsActive;
+    internal Action UnbindEvents;
 
     private static readonly ParallelOptions _waterParOpts = new ParallelOptions {
         MaxDegreeOfParallelism = Math.Min(4, Math.Max(1, Environment.ProcessorCount))
@@ -939,17 +1089,35 @@ public sealed class LiquidWaterSession {
         }
     }
 
+    private void UpdatePointerCoords(double ux, double uy) {
+        double aw = Btn.ActualWidth > 1 ? Btn.ActualWidth : Btn.Width;
+        double ah = Btn.ActualHeight > 1 ? Btn.ActualHeight : Btn.Height;
+        if (aw > 1 && ah > 1) {
+            _ptrX = (float)(ux * _w / aw);
+            _ptrY = (float)(uy * _h / ah);
+        }
+    }
+
     public void OnEnter(double x, double y) {
+        if (!Btn.IsEnabled) return;
         _lastX = x; _lastY = y; _hasLast = true;
+        _hoverGlow = 1.0f;
+        UpdatePointerCoords(x, y);
         InjectWavelet(x, y, 8.2f * _scale, -4.4f);
     }
 
     public void OnMove(double x, double y) {
+        if (!Btn.IsEnabled) return;
         if (!_hasLast) { OnEnter(x, y); return; }
+        _hoverGlow = 1.0f;
+        UpdatePointerCoords(x, y);
         double dx = x - _lastX;
         double dy = y - _lastY;
         double dist = Math.Sqrt(dx * dx + dy * dy);
-        if (dist < 2.6) return;
+        if (dist < 2.6) {
+            WakeUp();
+            return;
+        }
         int steps = Math.Min(6, Math.Max(1, (int)(dist / 5.0)));
         float amp = (float)Math.Min(5.2, 2.8 + dist * 0.095);
         for (int s = 1; s <= steps; s++) {
@@ -961,11 +1129,29 @@ public sealed class LiquidWaterSession {
 
     public void OnLeave() {
         _hasLast = false;
+        if (_hoverGlow > 0.01f || _hadWavesLastFrame) WakeUp();
     }
 
     public void OnDown(double x, double y) {
+        if (!Btn.IsEnabled) return;
         _lastX = x; _lastY = y; _hasLast = true;
+        _hoverGlow = 1.0f;
+        UpdatePointerCoords(x, y);
         InjectSplash(x, y, 10.2f * _scale, -11.5f);
+    }
+
+    public void OnUp() {
+        if (_wasPressed || _waterImg.Visibility == Visibility.Visible) WakeUp();
+    }
+
+    internal void ReleaseSource() {
+        IsActive = false;
+        _waterImg.Visibility = Visibility.Collapsed;
+        _waterImg.Source = null;
+        if (UnbindEvents != null) {
+            try { UnbindEvents(); } catch {}
+            UnbindEvents = null;
+        }
     }
 
     private static float SampleChan(byte[] src, int w, int h, float fx, float fy, int chan) {
@@ -1055,29 +1241,63 @@ public sealed class LiquidWaterSession {
         float[] curr = _h1;
         float[] prev = _h2;
 
-        if (maxEnergy < 0.005f) {
+        float targetGlow = (_hasLast && Btn.IsMouseOver && Btn.IsEnabled) ? 1.0f : 0.0f;
+        float glowStep = (float)Math.Min(1.0, dtMs / 135.0);
+        _hoverGlow += (targetGlow - _hoverGlow) * glowStep;
+        if (Math.Abs(targetGlow - _hoverGlow) < 0.01f) _hoverGlow = targetGlow;
+
+        bool waveQuiet = (maxEnergy < 0.005f);
+        bool pressedNow = Btn.IsPressed;
+        bool pressChanged = (pressedNow != _wasPressed);
+        bool glowActive = (_hoverGlow > 0.01f);
+        bool glowChanged = Math.Abs(_hoverGlow - _renderedGlow) > 0.008f
+            || (glowActive && (Math.Abs(_ptrX - _renderedPtrX) > 0.4f || Math.Abs(_ptrY - _renderedPtrY) > 0.4f));
+
+        if (waveQuiet) {
             Array.Clear(_h1, 0, _h1.Length);
             Array.Clear(_h2, 0, _h2.Length);
             _physAccum = 0.0;
-            _prevDirtyMinY = -1;
-            _prevDirtyMaxY = -1;
-            IsActive = false;
-            _waterImg.Visibility = Visibility.Collapsed;
-            return false;
+            if (!glowActive) {
+                _prevDirtyMinY = -1;
+                _prevDirtyMaxY = -1;
+                _renderedGlow = 0.0f;
+                _hadWavesLastFrame = false;
+                _wasPressed = pressedNow;
+                IsActive = false;
+                _waterImg.Visibility = Visibility.Collapsed;
+                return false;
+            }
+            if (!glowChanged && !_hadWavesLastFrame && !pressChanged) {
+                IsActive = false;
+                return false;
+            }
         }
+        _hadWavesLastFrame = !waveQuiet;
+        _wasPressed = pressedNow;
 
         // Temporal blend factor [0..1] for butter-smooth 120/144/165/240Hz display VSync without changing wave speed
-        float alpha = (float)(_physAccum / physDt);
+        float alpha = waveQuiet ? 0.0f : (float)(_physAccum / physDt);
         if (alpha < 0.0f) alpha = 0.0f; else if (alpha > 1.0f) alpha = 1.0f;
         float invAlpha = 1.0f - alpha;
 
-        int padY = Math.Max(4, (int)Math.Ceiling(10.0f * _scale));
-        int renderMinY = dMaxY >= dMinY ? Math.Max(0, dMinY - padY) : 0;
-        int renderMaxY = dMaxY >= dMinY ? Math.Min(h - 1, dMaxY + padY) : h - 1;
+        float glowRadPx = 42.0f * _scale;
+        int gPad = (int)Math.Ceiling(glowRadPx * 1.55f);
+        int renderMinY = dMaxY >= dMinY ? Math.Max(0, dMinY - Math.Max(4, (int)Math.Ceiling(10.0f * _scale))) : h - 1;
+        int renderMaxY = dMaxY >= dMinY ? Math.Min(h - 1, dMaxY + Math.Max(4, (int)Math.Ceiling(10.0f * _scale))) : 0;
+        if (glowActive || _renderedGlow > 0.01f) {
+            int pMinY = Math.Max(0, (int)Math.Floor(_ptrY - gPad));
+            int pMaxY = Math.Min(h - 1, (int)Math.Ceiling(_ptrY + gPad));
+            if (pMinY < renderMinY) renderMinY = pMinY;
+            if (pMaxY > renderMaxY) renderMaxY = pMaxY;
+        }
+        if (renderMaxY < renderMinY) { renderMinY = 0; renderMaxY = h - 1; }
         int writeMinY = (_prevDirtyMinY >= 0 && _prevDirtyMinY < renderMinY) ? _prevDirtyMinY : renderMinY;
         int writeMaxY = (_prevDirtyMaxY >= 0 && _prevDirtyMaxY > renderMaxY) ? _prevDirtyMaxY : renderMaxY;
         _prevDirtyMinY = renderMinY;
         _prevDirtyMaxY = renderMaxY;
+        _renderedGlow = _hoverGlow;
+        _renderedPtrX = _ptrX;
+        _renderedPtrY = _ptrY;
 
         byte[] src = Btn.IsPressed ? _pressPx : (Btn.IsMouseOver ? _hovPx : _normPx);
         byte[] dst = _frame;
@@ -1096,10 +1316,17 @@ public sealed class LiquidWaterSession {
         int[] rMinArr = _safeMinX;
         int[] rMaxArr = _safeMaxX;
         int rowCount = writeMaxY - writeMinY + 1;
+        float glowCur = _hoverGlow;
+        float ptrXCur = _ptrX;
+        float ptrYCur = _ptrY;
+        float invGlowR2 = 1.0f / (glowRadPx * glowRadPx);
 
         Action<int> renderRow = y => {
             int row = y * w;
             bool innerY = (y > 2 && y < h - 3);
+            float dyPtr = y - ptrYCur;
+            float dyPtr2 = dyPtr * dyPtr;
+            bool rowNearPtr = glowActive && (dyPtr2 < glowRadPx * glowRadPx * 2.2f);
             for (int x = 0; x < w; x++) {
                 int i = row + x;
                 int p = i * 4;
@@ -1113,97 +1340,126 @@ public sealed class LiquidWaterSession {
                     continue;
                 }
 
-                float hL = prev[i - 1] * invAlpha + curr[i - 1] * alpha;
-                float hR = prev[i + 1] * invAlpha + curr[i + 1] * alpha;
-                float hU = prev[i - w] * invAlpha + curr[i - w] * alpha;
-                float hD = prev[i + w] * invAlpha + curr[i + w] * alpha;
-                float rawNx = (hL - hR) * 0.46f;
-                float rawNy = (hU - hD) * 0.46f;
-                float rawS2 = rawNx * rawNx + rawNy * rawNy;
-                if (rawS2 < 0.00008f) {
+                float ptrEnv = 0.0f;
+                if (rowNearPtr) {
+                    float dxPtr = x - ptrXCur;
+                    float pd2 = (dxPtr * dxPtr + dyPtr2) * invGlowR2;
+                    if (pd2 < 2.4f) {
+                        ptrEnv = (float)Math.Exp(-pd2 * 1.45f) * glowCur;
+                    }
+                }
+
+                float rawNx = 0.0f, rawNy = 0.0f, rawS2 = 0.0f;
+                if (!waveQuiet) {
+                    float hL = prev[i - 1] * invAlpha + curr[i - 1] * alpha;
+                    float hR = prev[i + 1] * invAlpha + curr[i + 1] * alpha;
+                    float hU = prev[i - w] * invAlpha + curr[i - w] * alpha;
+                    float hD = prev[i + w] * invAlpha + curr[i + w] * alpha;
+                    rawNx = (hL - hR) * 0.46f;
+                    rawNy = (hU - hD) * 0.46f;
+                    rawS2 = rawNx * rawNx + rawNy * rawNy;
+                }
+                if (rawS2 < 0.00008f && ptrEnv < 0.004f) {
                     dst[p] = src[p]; dst[p + 1] = src[p + 1]; dst[p + 2] = src[p + 2]; dst[p + 3] = src[p + 3];
                     continue;
                 }
 
-                float softComp = 1.0f / (1.0f + 0.28f * rawS2);
-                float nx = rawNx * softComp;
-                float ny = rawNy * softComp;
-                float slope2 = nx * nx + ny * ny;
-
                 bool nearRim = (mask[i - 2] < 240 || mask[i + 2] < 240 || mask[i - 2 * w] < 240 || mask[i + 2 * w] < 240);
-                float rMul = nearRim ? 0.25f : 1.0f;
-                float sx = x + nx * refractPx * rMul;
-                float sy = y + ny * refractPx * rMul;
-                if (sy < sMinY) sy = sMinY; else if (sy > sMaxY) sy = sMaxY;
-                int syRow = (int)(sy + 0.5f);
-                float rowMin = (float)rMinArr[syRow];
-                float rowMax = (float)rMaxArr[syRow];
-                if (sx < rowMin) sx = rowMin; else if (sx > rowMax) sx = rowMax;
+                float r, g, b;
+                if (rawS2 >= 0.00008f) {
+                    float hL = prev[i - 1] * invAlpha + curr[i - 1] * alpha;
+                    float hR = prev[i + 1] * invAlpha + curr[i + 1] * alpha;
+                    float hU = prev[i - w] * invAlpha + curr[i - w] * alpha;
+                    float hD = prev[i + w] * invAlpha + curr[i + w] * alpha;
+                    float softComp = 1.0f / (1.0f + 0.28f * rawS2);
+                    float nx = rawNx * softComp;
+                    float ny = rawNy * softComp;
+                    float slope2 = nx * nx + ny * ny;
 
-                float dxC = nx * dispPx * rMul;
-                float dyC = ny * dispPx * rMul;
-                float sxB = sx - dxC; float syB = sy - dyC;
-                float sxR = sx + dxC; float syR = sy + dyC;
-                if (syB < sMinY) syB = sMinY; else if (syB > sMaxY) syB = sMaxY;
-                int syBRow = (int)(syB + 0.5f);
-                float bMin = (float)rMinArr[syBRow]; float bMax = (float)rMaxArr[syBRow];
-                if (sxB < bMin) sxB = bMin; else if (sxB > bMax) sxB = bMax;
-                if (syR < sMinY) syR = sMinY; else if (syR > sMaxY) syR = sMaxY;
-                int syRRow = (int)(syR + 0.5f);
-                float rMin = (float)rMinArr[syRRow]; float rMax = (float)rMaxArr[syRRow];
-                if (sxR < rMin) sxR = rMin; else if (sxR > rMax) sxR = rMax;
+                    float rMul = nearRim ? 0.25f : 1.0f;
+                    float sx = x + nx * refractPx * rMul;
+                    float sy = y + ny * refractPx * rMul;
+                    if (sy < sMinY) sy = sMinY; else if (sy > sMaxY) sy = sMaxY;
+                    int syRow = (int)(sy + 0.5f);
+                    float rowMin = (float)rMinArr[syRow];
+                    float rowMax = (float)rMaxArr[syRow];
+                    if (sx < rowMin) sx = rowMin; else if (sx > rowMax) sx = rowMax;
 
-                float b = SampleChan(src, w, h, sxB, syB, 0);
-                float g = SampleChan(src, w, h, sx, sy, 1);
-                float r = SampleChan(src, w, h, sxR, syR, 2);
+                    float dxC = nx * dispPx * rMul;
+                    float dyC = ny * dispPx * rMul;
+                    float sxB = sx - dxC; float syB = sy - dyC;
+                    float sxR = sx + dxC; float syR = sy + dyC;
+                    if (syB < sMinY) syB = sMinY; else if (syB > sMaxY) syB = sMaxY;
+                    int syBRow = (int)(syB + 0.5f);
+                    float bMin = (float)rMinArr[syBRow]; float bMax = (float)rMaxArr[syBRow];
+                    if (sxB < bMin) sxB = bMin; else if (sxB > bMax) sxB = bMax;
+                    if (syR < sMinY) syR = sMinY; else if (syR > sMaxY) syR = sMaxY;
+                    int syRRow = (int)(syR + 0.5f);
+                    float rMin = (float)rMinArr[syRRow]; float rMax = (float)rMaxArr[syRRow];
+                    if (sxR < rMin) sxR = rMin; else if (sxR > rMax) sxR = rMax;
 
-                float slopeMag = (float)Math.Sqrt(slope2);
-                float invLen = 1.0f / (float)Math.Sqrt(slope2 + 1.0f);
-                float nzx = nx * invLen;
-                float nzy = ny * invLen;
-                float nzz = invLen;
+                    b = SampleChan(src, w, h, sxB, syB, 0);
+                    g = SampleChan(src, w, h, sx, sy, 1);
+                    r = SampleChan(src, w, h, sxR, syR, 2);
 
-                float baseLum = (r * 0.25f + g * 0.55f + b * 0.20f) * (1.0f / 255.0f);
-                float darkBoost = 1.0f + (1.0f - baseLum) * 1.40f;
+                    float slopeMag = (float)Math.Sqrt(slope2);
+                    float invLen = 1.0f / (float)Math.Sqrt(slope2 + 1.0f);
+                    float nzx = nx * invLen;
+                    float nzy = ny * invLen;
+                    float nzz = invLen;
 
-                float fresBase = 1.0f - nzz;
-                float fresnel = fresBase * 0.42f + fresBase * fresBase * 0.45f;
-                float lightDot = -nzx * 0.48f - nzy * 0.87f;
-                float slopeGain = slopeMag * 0.88f;
-                if (slopeGain > 1.0f) slopeGain = 1.0f;
+                    float baseLum = (r * 0.25f + g * 0.55f + b * 0.20f) * (1.0f / 255.0f);
+                    float darkBoost = 1.0f + (1.0f - baseLum) * 1.40f;
 
-                float specSharp = 0.0f;
-                float specBroad = 0.0f;
-                float shadow = 0.0f;
-                if (lightDot > 0.0f) {
-                    float ld2 = lightDot * lightDot;
-                    float ld4 = ld2 * ld2;
-                    specSharp = ld4 * slopeGain;
-                    specBroad = lightDot * (slopeGain * 0.48f);
+                    float fresBase = 1.0f - nzz;
+                    float fresnel = fresBase * 0.42f + fresBase * fresBase * 0.45f;
+                    float lightDot = -nzx * 0.48f - nzy * 0.87f;
+                    float slopeGain = slopeMag * 0.88f;
+                    if (slopeGain > 1.0f) slopeGain = 1.0f;
+
+                    float specSharp = 0.0f;
+                    float specBroad = 0.0f;
+                    float shadow = 0.0f;
+                    if (lightDot > 0.0f) {
+                        float ld2 = lightDot * lightDot;
+                        float ld4 = ld2 * ld2;
+                        specSharp = ld4 * slopeGain;
+                        specBroad = lightDot * (slopeGain * 0.48f);
+                    } else {
+                        float shGain = slopeMag * 0.16f;
+                        if (shGain > 0.20f) shGain = 0.20f;
+                        shadow = (-lightDot) * shGain;
+                    }
+
+                    float hC = prev[i] * invAlpha + curr[i] * alpha;
+                    float lap = hC - (hL + hR + hU + hD) * 0.25f;
+                    float caustic = lap > 0.0f ? (lap * 0.55f > 1.0f ? 0.62f : lap * 0.55f * 0.62f) : 0.0f;
+
+                    float waterTint = slopeMag * 0.035f;
+                    if (waterTint > 0.085f) waterTint = 0.085f;
+                    r = r * (1.0f - waterTint) + 175.0f * waterTint;
+                    g = g * (1.0f - waterTint) + 220.0f * waterTint;
+                    b = b * (1.0f - waterTint) + 255.0f * waterTint;
+
+                    float shade = 1.0f - shadow;
+                    r *= shade; g *= shade; b *= shade;
+
+                    float wetHighlight = (specSharp * 115.0f + specBroad * 55.0f + caustic * 62.0f) * darkBoost;
+                    float skyGlow = fresnel * 64.0f * darkBoost;
+                    r += wetHighlight * 0.90f + skyGlow * 0.52f;
+                    g += wetHighlight * 0.98f + skyGlow * 0.86f;
+                    b += wetHighlight * 1.00f + skyGlow * 1.04f;
                 } else {
-                    float shGain = slopeMag * 0.16f;
-                    if (shGain > 0.20f) shGain = 0.20f;
-                    shadow = (-lightDot) * shGain;
+                    b = src[p]; g = src[p + 1]; r = src[p + 2];
                 }
 
-                float hC = prev[i] * invAlpha + curr[i] * alpha;
-                float lap = hC - (hL + hR + hU + hD) * 0.25f;
-                float caustic = lap > 0.0f ? (lap * 0.55f > 1.0f ? 0.62f : lap * 0.55f * 0.62f) : 0.0f;
-
-                float waterTint = slopeMag * 0.035f;
-                if (waterTint > 0.085f) waterTint = 0.085f;
-                r = r * (1.0f - waterTint) + 175.0f * waterTint;
-                g = g * (1.0f - waterTint) + 220.0f * waterTint;
-                b = b * (1.0f - waterTint) + 255.0f * waterTint;
-
-                float shade = 1.0f - shadow;
-                r *= shade; g *= shade; b *= shade;
-
-                float wetHighlight = (specSharp * 115.0f + specBroad * 55.0f + caustic * 62.0f) * darkBoost;
-                float skyGlow = fresnel * 64.0f * darkBoost;
-                r += wetHighlight * 0.90f + skyGlow * 0.52f;
-                g += wetHighlight * 0.98f + skyGlow * 0.86f;
-                b += wetHighlight * 1.00f + skyGlow * 1.04f;
+                if (ptrEnv >= 0.004f) {
+                    float rimBoost = nearRim ? 2.35f : 0.85f;
+                    float pStr = ptrEnv * rimBoost;
+                    r += pStr * 32.0f;
+                    g += pStr * 42.0f;
+                    b += pStr * 56.0f;
+                }
 
                 int ri = (int)(r + 0.5); if (ri < 0) ri = 0; else if (ri > 255) ri = 255;
                 int gi = (int)(g + 0.5); if (gi < 0) gi = 0; else if (gi > 255) gi = 255;
@@ -1248,8 +1504,18 @@ public static class LiquidWaterManager {
             if (target == null) continue;
             for (int i = _sessions.Count - 1; i >= 0; i--) {
                 if (ReferenceEquals(_sessions[i].Btn, target)) {
+                    _sessions[i].ReleaseSource();
                     _sessions.RemoveAt(i);
                 }
+            }
+        }
+    }
+
+    public static void CleanupWindow(Window win, params FrameworkElement[] overlays) {
+        if (win != null) _closingWindows.Remove(win);
+        if (overlays != null) {
+            for (int i = 0; i < overlays.Length; i++) {
+                if (overlays[i] != null) _modalGen.Remove(overlays[i]);
             }
         }
     }
@@ -1391,28 +1657,41 @@ public static class LiquidWaterManager {
         var hoverEase = new CubicEase(); hoverEase.EasingMode = EasingMode.EaseOut; hoverEase.Freeze();
         var bounceEase = new BackEase(); bounceEase.Amplitude = 0.45; bounceEase.EasingMode = EasingMode.EaseOut; bounceEase.Freeze();
 
-        btn.MouseEnter += delegate(object s, MouseEventArgs e) {
+        MouseEventHandler onEnter = delegate(object s, MouseEventArgs e) {
             var pt = e.GetPosition(btn);
             session.OnEnter(pt.X, pt.Y);
             if (btnScale != null && btn.IsEnabled) AnimateBtnScale(btnScale, 1.018, 170, hoverEase);
         };
-        btn.MouseMove += delegate(object s, MouseEventArgs e) {
+        MouseEventHandler onMove = delegate(object s, MouseEventArgs e) {
             var pt = e.GetPosition(btn);
             session.OnMove(pt.X, pt.Y);
         };
-        btn.MouseLeave += delegate(object s, MouseEventArgs e) {
+        MouseEventHandler onLeave = delegate(object s, MouseEventArgs e) {
             session.OnLeave();
             if (btnScale != null) AnimateBtnScale(btnScale, 1.0, 190, hoverEase);
         };
-        btn.PreviewMouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) {
+        MouseButtonEventHandler onDown = delegate(object s, MouseButtonEventArgs e) {
             var pt = e.GetPosition(btn);
             session.OnDown(pt.X, pt.Y);
             if (btnScale != null && btn.IsEnabled) AnimateBtnScale(btnScale, 0.955, 80, hoverEase);
         };
-        btn.PreviewMouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) {
+        MouseButtonEventHandler onUp = delegate(object s, MouseButtonEventArgs e) {
+            session.OnUp();
             if (btnScale != null && btn.IsEnabled) {
                 AnimateBtnScale(btnScale, btn.IsMouseOver ? 1.018 : 1.0, 260, bounceEase);
             }
+        };
+        btn.MouseEnter += onEnter;
+        btn.MouseMove += onMove;
+        btn.MouseLeave += onLeave;
+        btn.PreviewMouseLeftButtonDown += onDown;
+        btn.PreviewMouseLeftButtonUp += onUp;
+        session.UnbindEvents = delegate {
+            btn.MouseEnter -= onEnter;
+            btn.MouseMove -= onMove;
+            btn.MouseLeave -= onLeave;
+            btn.PreviewMouseLeftButtonDown -= onDown;
+            btn.PreviewMouseLeftButtonUp -= onUp;
         };
     }
 }
@@ -1848,7 +2127,39 @@ function Invoke-PatchRestore([string]$TargetApp, [bool]$Russian) {
     return 'Исходные файлы Antigravity восстановлены.'
 }
 
-function Get-InstallStatus([string]$TargetApp, [bool]$Russian = $true) {
+function Get-RunningAntigravityProcesses([string]$TargetApp) {
+    $normDir = ''
+    if (-not [string]::IsNullOrWhiteSpace($TargetApp)) {
+        try { $normDir = ([IO.Path]::GetFullPath($TargetApp)).TrimEnd('\') + '\' } catch {}
+    }
+    $found = New-Object 'System.Collections.Generic.List[object]'
+    $seenIds = New-Object 'System.Collections.Generic.HashSet[int]'
+    try {
+        $cimProcs = if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
+            Get-CimInstance Win32_Process -Filter "Name='Antigravity.exe' OR Name='language_server.exe'" -ErrorAction SilentlyContinue
+        } else {
+            Get-WmiObject Win32_Process -Filter "Name='Antigravity.exe' OR Name='language_server.exe'" -ErrorAction SilentlyContinue
+        }
+        foreach ($p in $cimProcs) {
+            $exe = [string]$p.ExecutablePath
+            $matchByName = ($p.Name -ieq 'Antigravity.exe')
+            $matchByDir = ($normDir -and -not [string]::IsNullOrWhiteSpace($exe) -and $exe.StartsWith($normDir, [StringComparison]::OrdinalIgnoreCase))
+            if (($matchByName -or $matchByDir) -and $seenIds.Add([int]$p.ProcessId)) {
+                [void]$found.Add([pscustomobject]@{ Id = [int]$p.ProcessId; Name = [string]$p.Name; Path = $exe })
+            }
+        }
+    } catch {
+        foreach ($p in (Get-Process -Name 'Antigravity' -ErrorAction SilentlyContinue)) {
+            if ($seenIds.Add([int]$p.Id)) {
+                [void]$found.Add([pscustomobject]@{ Id = [int]$p.Id; Name = $p.ProcessName; Path = '' })
+            }
+        }
+    }
+    $outArr = [object[]]$found.ToArray()
+    return $outArr
+}
+
+function Get-InstallStatus([string]$TargetApp, [bool]$Russian = $true, [bool]$CheckRunning = $false) {
     try {
         $t = Test-AppTarget $TargetApp $true
         $s = Select-RegionBuild $t.Server
@@ -1858,16 +2169,22 @@ function Get-InstallStatus([string]$TargetApp, [bool]$Russian = $true) {
         $badgeText = if ($s -eq $script:RegionPatched -and $a -eq $script:AsarRussian) { 'Патч установлен · RU' }
                      elseif ($s -eq $script:RegionPatched -and $a -in $script:AsarPrevRussian) { 'Патч устарел · RU' }
                      elseif ($s -eq $script:RegionPatched) { 'Патч региона' }
+                     elseif ($a -in $script:KnownRussianAsars) { 'Только RU · без патча' }
                      else { 'Оригинал' }
-        $badgeTone = if ($s -eq $script:RegionPatched -and ($a -eq $script:AsarRussian -or -not $Russian)) { 'ok' }
+        $badgeTone = if ($s -eq $script:RegionPatched -and (-not $Russian -or $a -eq $script:AsarRussian)) { 'ok' }
                      elseif ($s -eq $script:RegionOriginal -and $a -eq $script:AsarOriginal) { 'neutral' }
                      else { 'warn' }
+        $isRun = $false
+        if ($CheckRunning -and (Get-Command Get-RunningAntigravityProcesses -ErrorAction SilentlyContinue)) {
+            $isRun = (@(Get-RunningAntigravityProcesses $TargetApp)).Count -gt 0
+        }
         return @{
             Ok        = $true
             Text      = "Найдено: Antigravity $($script:ExpectedVersion) ($reg, интерфейс: $ui)"
             Title     = "Antigravity $($script:ExpectedVersion)"
             Badge     = $badgeText
             BadgeTone = $badgeTone
+            Running   = $isRun
         }
     } catch {
         return @{ Ok = $false; Text = $_.Exception.Message }
@@ -1948,6 +2265,7 @@ if (Test-Path -LiteralPath $wpPath -PathType Leaf) {
 $texTag = ($csTag + '_' + $wpTag + '_' + $W + 'x' + $H + '_' + ([int][Math]::Round($renderScale * 100)).ToString())
 $texCachePath = Join-Path $glassCacheDir ("TexCache_" + $script:ExpectedVersion + "_" + $texTag + ".bin")
 $tex = [LiquidGlassRenderer]::LoadOrRenderAllGuiTextures($W, $H, $renderScale, $PSScriptRoot, $texCachePath)
+[LiquidGlassRenderer]::PruneStaleCacheAsync($glassCacheDir, $csTag)
 $sceneBmp          = $tex[0]
 $resultCardBmp     = $tex[1]
 $btnPriNorm        = $tex[2][0];  $btnPriHov         = $tex[2][1];  $btnPriPress       = $tex[2][2]
@@ -2099,13 +2417,8 @@ $winTitle = "Antigravity $($script:ExpectedVersion) — Liquid Glass"
 
                     <!-- Status Glass Card -->
                     <Grid VerticalAlignment="Top" Margin="0,218,0,0" Height="76">
-                        <Grid Margin="16,12,16,12">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-                            <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <StackPanel Margin="16,0,16,0" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Ellipse x:Name="StatusDot" Width="8" Height="8" SnapsToDevicePixels="False"
                                          Fill="#30D158" VerticalAlignment="Center">
                                     <Ellipse.Effect>
@@ -2120,13 +2433,14 @@ $winTitle = "Antigravity $($script:ExpectedVersion) — Liquid Glass"
                                     <TextBlock x:Name="StatusBadgeText" FontSize="11" FontWeight="SemiBold" Foreground="#86F4A3"/>
                                 </Border>
                             </StackPanel>
-                            <TextBlock x:Name="StatusSubText" Grid.Row="1" Margin="18,4,0,0" FontSize="12" Foreground="#9ED8E8FF"
-                                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="30"
+                            <TextBlock x:Name="StatusSubText" Margin="18,4,0,0" FontSize="12" Foreground="#9ED8E8FF"
+                                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="34"
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                                        Text="Проверка состояния Antigravity…"/>
-                            <ProgressBar x:Name="BusyBar" Grid.Row="2" Height="3.5" Margin="0,6,0,0"
-                                         IsIndeterminate="True" Visibility="Collapsed"
-                                         Foreground="#5AC8FA" Background="#33FFFFFF" BorderThickness="0"/>
-                        </Grid>
+                        </StackPanel>
+                        <ProgressBar x:Name="BusyBar" Height="3.5" Margin="16,0,16,7" VerticalAlignment="Bottom"
+                                     IsIndeterminate="True" Visibility="Collapsed"
+                                     Foreground="#5AC8FA" Background="#33FFFFFF" BorderThickness="0"/>
                     </Grid>
 
                     <!-- Compact VPN Capsule -->
@@ -2170,7 +2484,7 @@ $winTitle = "Antigravity $($script:ExpectedVersion) — Liquid Glass"
 
                     <!-- Subtle bottom hint -->
                     <TextBlock VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,4"
-                               Foreground="#8ADCEBFF" FontSize="11.5"
+                               Foreground="#BFE4F7FF" FontSize="11.5"
                                Text="Резервная копия оригиналов сохраняется автоматически"/>
                 </Grid>
 
@@ -2345,9 +2659,15 @@ foreach ($glassBtn in @(
 }
 
 $script:ResultOnYes = $null
+$script:RefreshAfterModal = $false
 function Hide-ResultModal {
     $script:ResultOnYes = $null
+    $needRefresh = $script:RefreshAfterModal
+    $script:RefreshAfterModal = $false
     [LiquidWaterManager]::AnimateModalClose($ResultOverlay, $null)
+    if ($needRefresh -and $null -eq $script:Worker) {
+        Start-LiveStatusCheck
+    }
 }
 function Show-ResultModal([string]$Title, [string]$Message, [bool]$IsError = $false, [scriptblock]$OnYes = $null, [string]$YesText = 'Открыть и удалить', [string]$NoText = 'Позже') {
     $ResultTitleText.Text = $Title
@@ -2490,7 +2810,7 @@ $script:LastStatusTicks = [Environment]::TickCount
 function Apply-StatusResult($st) {
     $script:LastStatusTicks = [Environment]::TickCount
     if ($st.Ok) {
-        $isRun = (@(Get-RunningAntigravityProcesses $PathBox.Text.Trim())).Count -gt 0
+        $isRun = if ($null -ne $st.Running) { [bool]$st.Running } else { (@(Get-RunningAntigravityProcesses $PathBox.Text.Trim())).Count -gt 0 }
         $dotHex = if ($isRun) { '#FF9F0A' } elseif ($st.BadgeTone -eq 'ok') { '#30D158' } else { '#64D2FF' }
         $subMsg = if ($isRun) { 'Antigravity сейчас запущен — закройте перед изменением' } else { 'Закройте Antigravity перед внесением изменений' }
         $titleText = if (-not [string]::IsNullOrWhiteSpace($st.Title)) { $st.Title } else { $st.Text }
@@ -2500,7 +2820,7 @@ function Apply-StatusResult($st) {
     }
 }
 function Update-LiveStatus {
-    Apply-StatusResult (Get-InstallStatus $PathBox.Text.Trim() ([bool]$WithRussian))
+    Apply-StatusResult (Get-InstallStatus $PathBox.Text.Trim() ([bool]$WithRussian) $true)
 }
 $script:StatusWorker = $null
 $script:PendingStatusRefresh = $false
@@ -2529,6 +2849,7 @@ $script:StatusHelperScript = @(
     (Get-Item Function:\Get-FileSha256).ScriptBlock.Ast.Extent.Text,
     (Get-Item Function:\Select-RegionBuild).ScriptBlock.Ast.Extent.Text,
     (Get-Item Function:\Test-AppTarget).ScriptBlock.Ast.Extent.Text,
+    (Get-Item Function:\Get-RunningAntigravityProcesses).ScriptBlock.Ast.Extent.Text,
     (Get-Item Function:\Get-InstallStatus).ScriptBlock.Ast.Extent.Text
 ) -join "`r`n"
 
@@ -2545,7 +2866,7 @@ function Start-LiveStatusCheck {
         $ps = [PowerShell]::Create()
         $ps.RunspacePool = $pool
         [void]$ps.AddScript({
-            param($helperCode, $expVer, $regBuilds, $regOrig, $regPatch, $asarOrig, $asarRu, $asarPrevRu, $appDir, $ruMode)
+            param($helperCode, $expVer, $regBuilds, $regOrig, $regPatch, $asarOrig, $asarRu, $asarPrevRu, $appDir, $ruMode, $knownRu)
             $ErrorActionPreference = 'Stop'
             $script:ExpectedVersion = $expVer
             $script:RegionBuilds = $regBuilds
@@ -2554,9 +2875,10 @@ function Start-LiveStatusCheck {
             $script:AsarOriginal = $asarOrig
             $script:AsarRussian = $asarRu
             $script:AsarPrevRussian = $asarPrevRu
+            $script:KnownRussianAsars = $knownRu
             . ([scriptblock]::Create($helperCode))
-            return (Get-InstallStatus $appDir ([bool]$ruMode))
-        }).AddArgument($script:StatusHelperScript).AddArgument($script:ExpectedVersion).AddArgument($script:RegionBuilds).AddArgument($script:RegionOriginal).AddArgument($script:RegionPatched).AddArgument($script:AsarOriginal).AddArgument($script:AsarRussian).AddArgument($script:AsarPrevRussian).AddArgument($curPath).AddArgument([bool]$WithRussian)
+            return (Get-InstallStatus $appDir ([bool]$ruMode) $true)
+        }).AddArgument($script:StatusHelperScript).AddArgument($script:ExpectedVersion).AddArgument($script:RegionBuilds).AddArgument($script:RegionOriginal).AddArgument($script:RegionPatched).AddArgument($script:AsarOriginal).AddArgument($script:AsarRussian).AddArgument($script:AsarPrevRussian).AddArgument($curPath).AddArgument([bool]$WithRussian).AddArgument($script:KnownRussianAsars)
         $handle = $ps.BeginInvoke()
         $script:StatusWorker = @{ Ps = $ps; Pool = $pool; Handle = $handle }
         $script:StatusTimer.Start()
@@ -2688,6 +3010,7 @@ $script:Timer.Add_Tick({
         if ([string]::IsNullOrWhiteSpace($msg)) { $msg = 'Операция завершена.' }
         Set-StatusView '#30D158' 'Готово' $msg '' 'ok' $false
         $script:LastStatusTicks = [Environment]::TickCount
+        $script:RefreshAfterModal = $true
         Show-ResultModal 'Готово' $msg $false
     } catch {
         $errMsg = $_.Exception.InnerException.Message
@@ -2740,38 +3063,6 @@ function Start-Action([bool]$rollback) {
         Set-StatusView '#FF453A' 'Ошибка запуска' $_.Exception.Message '' 'warn' $true
         Show-ResultModal 'Не удалось выполнить действие' $_.Exception.Message $true
     }
-}
-
-function Get-RunningAntigravityProcesses([string]$TargetApp) {
-    $normDir = ''
-    if (-not [string]::IsNullOrWhiteSpace($TargetApp)) {
-        try { $normDir = ([IO.Path]::GetFullPath($TargetApp)).TrimEnd('\') + '\' } catch {}
-    }
-    $found = New-Object 'System.Collections.Generic.List[object]'
-    $seenIds = New-Object 'System.Collections.Generic.HashSet[int]'
-    try {
-        $cimProcs = if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
-            Get-CimInstance Win32_Process -Filter "Name='Antigravity.exe' OR Name='language_server.exe'" -ErrorAction SilentlyContinue
-        } else {
-            Get-WmiObject Win32_Process -Filter "Name='Antigravity.exe' OR Name='language_server.exe'" -ErrorAction SilentlyContinue
-        }
-        foreach ($p in $cimProcs) {
-            $exe = [string]$p.ExecutablePath
-            $matchByName = ($p.Name -ieq 'Antigravity.exe')
-            $matchByDir = ($normDir -and -not [string]::IsNullOrWhiteSpace($exe) -and $exe.StartsWith($normDir, [StringComparison]::OrdinalIgnoreCase))
-            if (($matchByName -or $matchByDir) -and $seenIds.Add([int]$p.ProcessId)) {
-                [void]$found.Add([pscustomobject]@{ Id = [int]$p.ProcessId; Name = [string]$p.Name; Path = $exe })
-            }
-        }
-    } catch {
-        foreach ($p in (Get-Process -Name 'Antigravity' -ErrorAction SilentlyContinue)) {
-            if ($seenIds.Add([int]$p.Id)) {
-                [void]$found.Add([pscustomobject]@{ Id = [int]$p.Id; Name = $p.ProcessName; Path = '' })
-            }
-        }
-    }
-    $outArr = [object[]]$found.ToArray()
-    return $outArr
 }
 
 function Stop-AntigravityProcesses([string]$TargetApp) {
@@ -2895,6 +3186,15 @@ $win.Add_ContentRendered({
         $script:ConflictWorker = @{ Ps = $ps; Pool = $pool; Handle = $handle }
         $script:ConflictTimer.Start()
     } catch {}
+})
+
+$win.Add_Closed({
+    [LiquidWaterManager]::Detach(
+        $CloseBtn, $ConflictsBtn, $BrowseBtn, $InstallBtn, $RestoreBtn,
+        $VpnTgBtn, $VpnWebBtn, $ModalCloseBtn, $ModalBrowseBtn, $ModalManualBtn,
+        $ResultCloseBtn, $ResultOkBtn, $ResultYesBtn, $ResultNoBtn
+    )
+    [LiquidWaterManager]::CleanupWindow($win, $ResultOverlay, $NotFoundOverlay)
 })
 
 [void]$win.ShowDialog()

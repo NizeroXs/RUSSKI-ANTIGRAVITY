@@ -49,7 +49,11 @@ function build(bytes) {
     };
     const base = readJson('ru-base.json');
     const reviewed = readJson('ru-reviewed.json');
-    const dictionary = new Map(Object.entries({...readJson('ru-supplement.json'), ...base.text, ...reviewed}));
+    const dictionary = new Map(Object.entries({...readJson('ru-supplement.json'), ...base.text}));
+    for (const [k, v] of Object.entries(reviewed)) {
+        dictionary.delete(k);
+        dictionary.set(k, v);
+    }
     const translate = value => dictionary.get(value) ?? value;
     const text = Object.fromEntries(dictionary);
     const {dialogs, menu, $schema, allowSourceEqual, ...restBase} = base;
@@ -91,9 +95,10 @@ function build(bytes) {
         valueRules: {
             ...(restBase.valueRules || {}),
             compactDuration: [
+                {pattern:'(\\d+)ms', flags:'g', template:'{1} мс'},
                 {pattern:'(\\d+)d', flags:'g', template:'{1} д'},
                 {pattern:'(\\d+)h', flags:'g', template:'{1} ч'},
-                {pattern:'(\\d+)m', flags:'g', template:'{1} мин'},
+                {pattern:'(\\d+)m(?!s)', flags:'g', template:'{1} мин'},
                 {pattern:'(\\d+)s', flags:'g', template:'{1} с'},
                 {pattern:'<\\s*1m', flags:'gi', template:'менее 1 мин'},
             ],
@@ -300,7 +305,8 @@ function build(bytes) {
             {id:'expiresLeft241', pattern:'^(.+?) [·•] Expires (.+?) \\((.+?) left\\)$', flags:'i', template:'{1} · Истекает {2} (осталось: {3})'},
             {id:'todayAt242', pattern:'^Today\\s+(.+)$', flags:'i', template:'Сегодня, {1}'},
             {id:'yesterdayAt242', pattern:'^Yesterday\\s+(.+)$', flags:'i', template:'Вчера, {1}'},
-            {id:'thoughtFor242', pattern:'^(Thought|Thinking)\\s+for\\s+(.+)$', flags:'i', templates:{other:'Размышлял: {2}'}, replace:{2:'compactDuration'}},
+            {id:'thoughtFor242', pattern:'^Thought\\s+for\\s+((?:<\\s*)?\\d+(?:\\.\\d+)?\\s*(?:ms|[dhms])(?:\\s+\\d+(?:\\.\\d+)?\\s*(?:ms|[dhms]))*)$', flags:'i', template:'Размышлял: {1}', replace:{1:'compactDuration'}},
+            {id:'thinkingFor242', pattern:'^Thinking\\s+for\\s+((?:<\\s*)?\\d+(?:\\.\\d+)?\\s*(?:ms|[dhms])(?:\\s+\\d+(?:\\.\\d+)?\\s*(?:ms|[dhms]))*)$', flags:'i', template:'Размышляет: {1}', replace:{1:'compactDuration'}},
             {id:'goToTurn242', pattern:'^Go to turn (\\d+) of (\\d+)$', flags:'i', template:'Перейти к ходу {1} из {2}'},
             {id:'turnColon242', pattern:'^Turn:\\s*(\\d+)/(\\d+)$', flags:'i', template:'Ход: {1}/{2}'},
             {id:'questionOf242', pattern:'^Question (\\d+) of (\\d+)$', flags:'i', template:'Вопрос {1} из {2}'},
@@ -380,7 +386,7 @@ function build(bytes) {
             {id:'subagentRunningState242', pattern:'^(\\d+)\\s+(?:subagent|subagents|subagents/tasks)\\s+running$', flags:'i', pluralGroup:1, templates:{one:'{1} субагент работает', few:'{1} субагента работают', many:'{1} субагентов работают', other:'{1} субагентов работают'}},
             {id:'subagentsBlocked242', pattern:'^(\\d+)\\s+subagents?\\s+blocked$', flags:'i', pluralGroup:1, templates:{one:'{1} субагент заблокирован', few:'{1} субагента заблокированы', many:'{1} субагентов заблокированы', other:'{1} субагентов заблокированы'}},
             {id:'waitingForTimers242', pattern:'^Waiting for (\\d+) timers?$', flags:'i', template:'Ожидание таймеров: {1}'},
-            {id:'timeLeftCompound242', pattern:'^(\\d+d\\s+\\d+h\\s+\\d+m|\\d+h\\s+\\d+m|\\d+[smhd]) left$', flags:'i', template:'Осталось: {1}'},
+            {id:'timeLeftCompound242', pattern:'^((?:<\\s*1m|(?:\\d+d(?:\\s+\\d+h)?(?:\\s+\\d+m)?|\\d+h(?:\\s+\\d+m)?(?:\\s+\\d+s)?|\\d+m(?:\\s+\\d+s)?|\\d+[smhd])))\\s+left$', flags:'i', template:'Осталось: {1}', replace:{1:'compactDuration'}},
             {id:'thinkingSecs242', pattern:'^Thinking \\((\\d+)s\\)…$', flags:'i', template:'Размышляет ({1} с)…'},
             {id:'usingBrowserThinking242', pattern:'^Using browser · Thinking \\((\\d+)s\\)…$', flags:'i', template:'Браузер · Размышляет ({1} с)…'},
             {id:'usingBrowserElapsed242', pattern:'^Using browser · (.+?) \\((\\d+)s\\)$', flags:'i', template:'Браузер · {1} ({2} с)'},
@@ -470,7 +476,7 @@ const agTextLower = new Map();
 for (const [k, v] of agText) {
     if (k.length >= 5 && /\\s/.test(k)) {
         const lk = k.trim().replace(/\\s+/g, ' ').toLowerCase();
-        if (!agTextLower.has(lk)) agTextLower.set(lk, v);
+        agTextLower.set(lk, v);
     }
 }`);
     engine = replaceAnchor(engine, `function agLookup(trimmed) {\n    return agText.get(trimmed) || agText.get(trimmed.replace(/\\s+/g, ' '));\n}`, `function agLookup(trimmed) {
