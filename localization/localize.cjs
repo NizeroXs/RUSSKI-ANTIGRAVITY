@@ -8,12 +8,20 @@ const {patchVisibleLiterals} = require('./native.cjs');
 
 const marker = '/* ANTIGRAVITY-LOCAL-RU */';
 const {localizationVersion} = require('./supported.json');
-const nativeFiles = /^dist\/(?:main|tray|ipcHandlers|loadingOverlay|provisionSplash|customWindowControls|deviceChooser|cablev2|webauthn|webviewPopupSecurity|permissionGuide|ideInstall\/wizardHtml|computer\/desktopTrayController|computerActuator\/scriptMediator|remote\/(?:disconnectedPage|sshErrorText|sshPrompts|sshPromptPreload))\.js$/;
+const nativeFiles = /^dist\/(?:main|tray|ipcHandlers|updater|loadingOverlay|provisionSplash|customWindowControls|deviceChooser|cablev2|webauthn|webviewPopupSecurity|wsl|ideInstall\/wizardHtml|computer\/(?:computerTray|desktopTrayController)|remote\/(?:disconnectedPage|sshErrorText|sshPrompts|sshPromptPreload|remoteManager|sshConfigHosts|sshArgs|sshConnection|sshBridge|signInCallback))\.js$/;
 const readJson = name => JSON.parse(fs.readFileSync(path.join(__dirname, name), 'utf8'));
 
 function replaceAnchor(source, needle, replacement, expected = 1) {
     if (source.split(needle).length - 1 !== expected) throw new Error(`Unexpected anchor count: ${needle}`);
     return source.split(needle).join(replacement);
+}
+
+function replaceAnchors(source, pairs) {
+    let out = source;
+    for (const [needle, replacement, expected = 1] of pairs) {
+        out = replaceAnchor(out, needle, replacement, expected);
+    }
+    return out;
 }
 
 function atomicWrite(target, bytes) {
@@ -44,92 +52,202 @@ function build(bytes) {
     const dictionary = new Map(Object.entries({...readJson('ru-supplement.json'), ...base.text, ...reviewed}));
     const translate = value => dictionary.get(value) ?? value;
     const text = Object.fromEntries(dictionary);
-    const {dialogs, menu, $schema, allowSourceEqual, ...locale} = base;
-    locale.text = text;
-    locale.valueMaps.localTimeUnit = {ms:'мс',s:'с',m:'мин',h:'ч',d:'дн.',w:'нед.',mo:'мес.',y:'г.'};
-    locale.valueMaps.localPermission = {Default:'По умолчанию',Auto:'Авто',Turbo:'Турбо','Request Review':'С подтверждением'};
-    locale.valueMaps.localLimitType = {'weekly limit':'недельного лимита','5-hour limit':'5-часового лимита','daily limit':'дневного лимита'};
-    locale.valueMaps.localLimitAccusative = {'weekly limit':'недельный лимит','5-hour limit':'5-часовой лимит','daily limit':'дневной лимит'};
-    locale.valueMaps.contextUnit240 = {k:'тыс.',m:'млн',b:'млрд'};
-    locale.valueMaps.englishMonthGenitive240 = {
-        jan:'янв.',january:'января',feb:'февр.',february:'февраля',mar:'мар.',march:'марта',
-        apr:'апр.',april:'апреля',may:'мая',jun:'июн.',june:'июня',jul:'июл.',july:'июля',
-        aug:'авг.',august:'августа',sep:'сент.',sept:'сент.',september:'сентября',oct:'окт.',october:'октября',
-        nov:'нояб.',november:'ноября',dec:'дек.',december:'декабря',
+    const {dialogs, menu, $schema, allowSourceEqual, ...restBase} = base;
+    const locale = {
+        ...restBase,
+        text,
+        punctuationSkipSuffixes: Array.isArray(restBase.punctuationSkipSuffixes) && restBase.punctuationSkipSuffixes.length
+            ? [...restBase.punctuationSkipSuffixes]
+            : ['.', '!', '?', '…', ':', '»', ')'],
+        valueMaps: {
+            ...(restBase.valueMaps || {}),
+            localTimeUnit: {ms:'мс',s:'с',m:'мин',h:'ч',d:'дн.',w:'нед.',mo:'мес.',y:'г.'},
+            localPermission: {Default:'По умолчанию',Auto:'Авто',Turbo:'Турбо','Request Review':'С подтверждением'},
+            localLimitType: {'weekly limit':'недельного лимита','5-hour limit':'5-часового лимита','daily limit':'дневного лимита'},
+            localLimitAccusative: {'weekly limit':'недельный лимит','5-hour limit':'5-часовой лимит','daily limit':'дневной лимит'},
+            contextUnit240: {k:'тыс.',m:'млн',b:'млрд'},
+            englishMonthGenitive240: {
+                jan:'янв.',january:'января',feb:'февр.',february:'февраля',mar:'мар.',march:'марта',
+                apr:'апр.',april:'апреля',may:'мая',jun:'июн.',june:'июня',jul:'июл.',july:'июля',
+                aug:'авг.',august:'августа',sep:'сент.',sept:'сент.',september:'сентября',oct:'окт.',october:'октября',
+                nov:'нояб.',november:'ноября',dec:'дек.',december:'декабря',
+            },
+        },
+        valueRules: {
+            ...(restBase.valueRules || {}),
+            compactDuration: [
+                {pattern:'(\\d+)d', flags:'g', template:'{1} д'},
+                {pattern:'(\\d+)h', flags:'g', template:'{1} ч'},
+                {pattern:'(\\d+)m', flags:'g', template:'{1} мин'},
+                {pattern:'(\\d+)s', flags:'g', template:'{1} с'},
+                {pattern:'<\\s*1m', flags:'gi', template:'менее 1 мин'},
+            ],
+            localPlanSuffix240: [
+                {pattern:'\\bTrial\\b', flags:'gi', template:'Пробный период'},
+                {pattern:'\\bFree\\b', flags:'gi', template:'Бесплатный'},
+            ],
+            contextCount240: [
+                {pattern:'^(\\d+)\\.(\\d+)$', template:'{1},{2}'},
+            ],
+            localCompactWindow: [
+                {pattern:'^(\\d+)h$', flags:'i', template:'{1}-часовой'},
+                {pattern:'^(\\d+)d$', flags:'i', template:'{1}-дневный'},
+                {pattern:'^(\\d+)m$', flags:'i', template:'{1}-минутный'},
+                {pattern:'^(\\d+)s$', flags:'i', template:'{1}-секундный'},
+            ],
+            quotaModelNames: [
+                {pattern:'\\bOrchestrator\\b', flags:'g', template:'Оркестратор'},
+                {pattern:'\\(Thinking\\)', flags:'gi', template:'(с рассуждениями)'},
+                {pattern:'\\(Extra[- ]High\\)', flags:'gi', template:'(Экстра)'},
+                {pattern:'\\(Max(?:imum)?\\)', flags:'gi', template:'(Максимальный)'},
+                {pattern:'\\(High\\)', flags:'gi', template:'(Высокий)'},
+                {pattern:'\\(Medium\\)', flags:'gi', template:'(Средний)'},
+                {pattern:'\\(Low\\)', flags:'gi', template:'(Низкий)'},
+                {pattern:'\\(Minimal\\)', flags:'gi', template:'(Минимальный)'},
+            ],
+        },
+        patterns: [
+            {id:'yourPlanFixed240', pattern:'^Your plan:\\s*(.+)$', flags:'i', template:'Ваш тариф: {1}', replace:{1:'localPlanSuffix240'}},
+            {id:'homeGreeting235', pattern:"^Good to see you, (.+?)[.!] What[’']s next\\?$", template:'Рады вас видеть, {1}. Чем займёмся?'},
+            {id:'homeBuild235', pattern:'^Hey (.+?), what should we build today\\?$', template:'Привет, {1}! Что сегодня создадим?'},
+            {id:'homeResume235', pattern:'^Welcome back, (.+?)\\. Where should we pick up\\?$', template:'С возвращением, {1}! С чего продолжим?'},
+            {id:'compactTime235', pattern:'^(\\d+(?:\\.\\d+)?)(ms|s|m|h|d|w|mo|y)$', template:'{1} {2}', replace:{2:'localTimeUnit'}},
+            {id:'relativeTime235', pattern:'^(\\d+(?:\\.\\d+)?)(ms|s|m|h|d|w|mo|y) ago$', template:'{1} {2} назад', replace:{2:'localTimeUnit'}},
+            {id:'workDuration235', pattern:'^Worked for (\\d+(?:\\.\\d+)?)(ms|s|m|h|d|w|mo|y)$', template:'Время работы: {1} {2}', replace:{2:'localTimeUnit'}},
+            {id:'chatTurn235', pattern:'^Turn (\\d+) of (\\d+)$', template:'Ход {1} из {2}'},
+            {id:'permissionSelector235', pattern:'^Agent permissions preset selector, current: (Default|Auto|Turbo|Request Review)$', template:'Выбор профиля разрешений агента. Текущий: {1}', replace:{1:'localPermission'}},
+            {id:'modelsGroupDynamic237', pattern:'^Models (?:within|in) this group(?:\\s*[:：]\\s*|\\s+)(.+)$', flags:'i', template:'Модели в этой группе: {1}', replace:{1:'quotaModelNames'}},
+            {id:'sharedWithQuota237', pattern:'^Shared with:\\s*(.+)$', flags:'i', template:'Общая квота с: {1}', replace:{1:'quotaModelNames'}},
+            {id:'weeklyLimitResets237', pattern:'^Weekly limit,\\s*resets in (.+)$', flags:'i', template:'Недельный лимит, сброс через {1}', replace:{1:'compactDuration'}},
+            {id:'dailyLimitResets237', pattern:'^Daily limit,\\s*resets in (.+)$', flags:'i', template:'Дневной лимит, сброс через {1}', replace:{1:'compactDuration'}},
+            {id:'windowLimitResets237', pattern:'^(\\d+[smhd]) limit,\\s*resets in (.+)$', flags:'i', template:'{1} лимит, сброс через {2}', replace:{1:'localCompactWindow', 2:'compactDuration'}},
+            {id:'windowLimitOnly237', pattern:'^(\\d+[smhd]) limit$', flags:'i', template:'{1} лимит', replace:{1:'localCompactWindow'}},
+            {id:'groupResetsIn237', pattern:'^(.+?),\\s*resets in ((?:\\d+[dhms]\\s*)+|<\\s*1m)$', flags:'i', template:'{1}, сброс через {2}', replace:{1:'quotaModelNames', 2:'compactDuration'}},
+            {id:'quotaRefreshFlex237', pattern:'^You have used some of your (weekly limit|5-hour limit|daily limit)[,.]\\s*it will fully refresh in (.+?)\\.?$', flags:'i', template:'Вы использовали часть {1}; он полностью восстановится через {2}.', replace:{1:'localLimitType', 2:'timeParts'}},
+            {id:'quotaHitShort237', pattern:'^You have hit your (weekly limit|5-hour limit|daily limit)[,.]\\s*it refreshes in (.+?)\\.?$', flags:'i', template:'Вы исчерпали {1}. Он обновится через {2}.', replace:{1:'localLimitAccusative', 2:'timeParts'}},
+            {id:'noQuotaUsed237', pattern:'^No quota used\\.\\s*Limit refreshes (\\d+) hours? after your first prompt\\.?$', flags:'i', template:'Квота не израсходована. Лимит обновится через {1} ч после первого запроса.'},
+            {id:'modelRetryFull237', pattern:'^Model unavailable, retrying in (\\d+)s \\(attempt (\\d+)/(\\d+)\\)$', flags:'i', template:'Модель недоступна, повторная попытка через {1} с (попытка {2} из {3})'},
+            {id:'modelRetryTime237', pattern:'^Model unavailable, retrying in (\\d+)s$', flags:'i', template:'Модель недоступна, повторная попытка через {1} с'},
+            {id:'modelRetryAttempt237', pattern:'^Model unavailable, retrying \\(attempt (\\d+)/(\\d+)\\)$', flags:'i', template:'Модель недоступна, повторная попытка (попытка {1} из {2})'},
+            {id:'xHoursFixed237', pattern:'^(\\d+) hours?$', flags:'i', templates:{one:'{1} час', few:'{1} часа', many:'{1} часов', other:'{1} часов'}},
+            {id:'xDaysFixed237', pattern:'^(\\d+) days?$', flags:'i', templates:{one:'{1} день', few:'{1} дня', many:'{1} дней', other:'{1} дней'}},
+            {id:'xWeeksFixed237', pattern:'^(\\d+) weeks?$', flags:'i', templates:{one:'{1} неделя', few:'{1} недели', many:'{1} недель', other:'{1} недель'}},
+            {id:'outOfQuotaResets240', pattern:'^Out of quota\\s*[·•]\\s*resets in (.+)$', flags:'i', template:'Квота исчерпана · сброс через {1}', replace:{1:'compactDuration'}},
+            {id:'remainingCount240', pattern:'^(\\d+) left$', flags:'i', template:'Осталось: {1}'},
+            {id:'contextUsedPercent240', pattern:'^(\\d+(?:[.,]\\d+)?)%\\s*used$', flags:'i', template:'Использовано {1}%', replace:{1:'contextCount240'}},
+            {id:'contextPercentLeft240', pattern:'^(\\d+(?:[.,]\\d+)?)%\\s*left$', flags:'i', template:'Осталось {1}%', replace:{1:'contextCount240'}},
+            {id:'contextWindowAria240', pattern:'^(\\d+(?:[.,]\\d+)?)%\\s+of\\s+the\\s+context\\s+window\\s+used$', flags:'i', template:'Использовано {1}% контекстного окна', replace:{1:'contextCount240'}},
+            {id:'contextTokensBoth240', pattern:'^(\\d+(?:[.,]\\d+)?)([KMB])\\s+of\\s+(\\d+(?:[.,]\\d+)?)([KMB])\\s+tokens$', flags:'i', template:'{1} {2} из {3} {4} токенов', replace:{1:'contextCount240',2:'contextUnit240',3:'contextCount240',4:'contextUnit240'}},
+            {id:'contextTokensLeftPlain240', pattern:'^(\\d+(?:[.,]\\d+)?)\\s+of\\s+(\\d+(?:[.,]\\d+)?)([KMB])\\s+tokens$', flags:'i', template:'{1} из {2} {3} токенов', replace:{1:'contextCount240',2:'contextCount240',3:'contextUnit240'}},
+            {id:'contextTokensRightPlain240', pattern:'^(\\d+(?:[.,]\\d+)?)([KMB])\\s+of\\s+(\\d+(?:[.,]\\d+)?)\\s+tokens$', flags:'i', template:'{1} {2} из {3} токенов', replace:{1:'contextCount240',2:'contextUnit240',3:'contextCount240'}},
+            {id:'contextTokensBothPlain240', pattern:'^(\\d+(?:[.,]\\d+)?)\\s+of\\s+(\\d+(?:[.,]\\d+)?)\\s+tokens$', flags:'i', template:'{1} из {2} токенов', replace:{1:'contextCount240',2:'contextCount240'}},
+            {id:'updatedToday240', pattern:'^Updated\\s+today$', flags:'i', template:'Обновлено сегодня'},
+            {id:'updatedYesterday240', pattern:'^Updated\\s+yesterday$', flags:'i', template:'Обновлено вчера'},
+            {id:'updatedJustNow240', pattern:'^Updated\\s+just\\s+now$', flags:'i', template:'Обновлено только что'},
+            {id:'updatedAgo240', pattern:'^Updated\\s+(\\d+(?:\\.\\d+)?)(ms|s|m|h|d|w|mo|y)\\s+ago$', flags:'i', template:'Обновлено {1} {2} назад', replace:{2:'localTimeUnit'}},
+            {id:'updatedDateDayMonth240', pattern:'^Updated\\s+(\\d{1,2})\\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(.*)$', flags:'i', template:'Обновлено {1} {2}{3}', replace:{2:'englishMonthGenitive240'}},
+            {id:'updatedDateMonthDay240', pattern:'^Updated\\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\s+(\\d{1,2})(.*)$', flags:'i', template:'Обновлено {2} {1}{3}', replace:{1:'englishMonthGenitive240'}},
+            {id:'updatedDate240', pattern:'^Updated\\s+(.+)$', flags:'i', template:'Обновлено {1}'},
+            {id:'deleteProjectConversations240', pattern:'^Permanently delete (.+?) including ([\\d,\\u00A0\\u202F ]+) active conversations?\\.?$', flags:'i', pluralGroup:2, templates:{one:'Удалить проект «{1}» навсегда вместе с {2} активным диалогом.',few:'Удалить проект «{1}» навсегда вместе с {2} активными диалогами.',many:'Удалить проект «{1}» навсегда вместе с {2} активными диалогами.',other:'Удалить проект «{1}» навсегда вместе с {2} активными диалогами.'}},
+            {id:'imagePreviewNumber240', pattern:'^Open image preview (\\d+) of (\\d+)$', flags:'i', template:'Открыть просмотр изображения {1} из {2}'},
+            {id:'videoPreviewNumber240', pattern:'^Open video preview (\\d+) of (\\d+)$', flags:'i', template:'Открыть просмотр видео {1} из {2}'},
+            ...(restBase.patterns || []),
+        ],
+        inlineMessages: [
+            {
+                id:'geminiApiKeyHelperWrapped240',
+                selector:'div:has(>a,>button,>[role="button"],>[role="link"]),p:has(>a,>button,>[role="button"],>[role="link"]),span:has(>a,>button,>[role="button"],>[role="link"])',
+                source:'{1} to use Gemini models at API pricing for chats on this computer.',
+                template:'{1}, чтобы использовать модели Gemini в диалогах на этом компьютере по тарифам API.',
+                slots:[{selector:'a,button,[role="button"],[role="link"]',text:'Add your Google AI Studio key'}],
+            },
+            {
+                id:'geminiApiKeyHelper240',
+                selector:'div:has(>a,>button,>[role="button"],>[role="link"]),p:has(>a,>button,>[role="button"],>[role="link"]),span:has(>a,>button,>[role="button"],>[role="link"])',
+                source:'Add {1} to use Gemini models at API pricing for chats on this computer.',
+                template:'Добавьте {1}, чтобы использовать модели Gemini в диалогах на этом компьютере по тарифам API.',
+                slots:[{selector:'a,button,[role="button"],[role="link"]',text:'your Google AI Studio key'}],
+            },
+            ...(restBase.inlineMessages || []),
+        ],
     };
-    locale.valueRules = {
-        ...locale.valueRules,
-        contextCount240: [
-            {pattern:'^(\\d+)\\.(\\d+)$', template:'{1},{2}'},
-        ],
-        localCompactWindow: [
-            {pattern:'^(\\d+)h$', flags:'i', template:'{1}-часовой'},
-            {pattern:'^(\\d+)d$', flags:'i', template:'{1}-дневный'},
-            {pattern:'^(\\d+)m$', flags:'i', template:'{1}-минутный'},
-            {pattern:'^(\\d+)s$', flags:'i', template:'{1}-секундный'},
-        ],
-        quotaModelNames: [
-            {pattern:'\\bOrchestrator\\b', flags:'g', template:'Оркестратор'},
-            {pattern:'\\(Thinking\\)', flags:'gi', template:'(с рассуждениями)'},
-            {pattern:'\\(Extra[- ]High\\)', flags:'gi', template:'(Экстра)'},
-            {pattern:'\\(Max(?:imum)?\\)', flags:'gi', template:'(Максимальный)'},
-            {pattern:'\\(High\\)', flags:'gi', template:'(Высокий)'},
-            {pattern:'\\(Medium\\)', flags:'gi', template:'(Средний)'},
-            {pattern:'\\(Low\\)', flags:'gi', template:'(Низкий)'},
-            {pattern:'\\(Minimal\\)', flags:'gi', template:'(Минимальный)'},
-        ],
-    };
-    locale.patterns.unshift(
-        {id:'homeGreeting235', pattern:"^Good to see you, (.+?)[.!] What[’']s next\\?$", template:'Рады вас видеть, {1}. Чем займёмся?'},
-        {id:'homeBuild235', pattern:'^Hey (.+?), what should we build today\\?$', template:'Привет, {1}! Что сегодня создадим?'},
-        {id:'homeResume235', pattern:'^Welcome back, (.+?)\\. Where should we pick up\\?$', template:'С возвращением, {1}! С чего продолжим?'},
-        {id:'compactTime235', pattern:'^(\\d+(?:\\.\\d+)?)(ms|s|m|h|d|w|mo|y)$', template:'{1} {2}', replace:{2:'localTimeUnit'}},
-        {id:'relativeTime235', pattern:'^(\\d+(?:\\.\\d+)?)(ms|s|m|h|d|w|mo|y) ago$', template:'{1} {2} назад', replace:{2:'localTimeUnit'}},
-        {id:'workDuration235', pattern:'^Worked for (\\d+(?:\\.\\d+)?)(ms|s|m|h|d|w|mo|y)$', template:'Время работы: {1} {2}', replace:{2:'localTimeUnit'}},
-        {id:'chatTurn235', pattern:'^Turn (\\d+) of (\\d+)$', template:'Ход {1} из {2}'},
-        {id:'permissionSelector235', pattern:'^Agent permissions preset selector, current: (Default|Auto|Turbo|Request Review)$', template:'Выбор профиля разрешений агента. Текущий: {1}', replace:{1:'localPermission'}},
-        {id:'modelsGroupDynamic237', pattern:'^Models (?:within|in) this group(?:\\s*[:：]\\s*|\\s+)(.+)$', flags:'i', template:'Модели в этой группе: {1}', replace:{1:'quotaModelNames'}},
-        {id:'sharedWithQuota237', pattern:'^Shared with:\\s*(.+)$', flags:'i', template:'Общая квота с: {1}', replace:{1:'quotaModelNames'}},
-        {id:'weeklyLimitResets237', pattern:'^Weekly limit,\\s*resets in (.+)$', flags:'i', template:'Недельный лимит, сброс через {1}', replace:{1:'compactDuration'}},
-        {id:'dailyLimitResets237', pattern:'^Daily limit,\\s*resets in (.+)$', flags:'i', template:'Дневной лимит, сброс через {1}', replace:{1:'compactDuration'}},
-        {id:'windowLimitResets237', pattern:'^(\\d+[smhd]) limit,\\s*resets in (.+)$', flags:'i', template:'{1} лимит, сброс через {2}', replace:{1:'localCompactWindow', 2:'compactDuration'}},
-        {id:'windowLimitOnly237', pattern:'^(\\d+[smhd]) limit$', flags:'i', template:'{1} лимит', replace:{1:'localCompactWindow'}},
-        {id:'groupResetsIn237', pattern:'^(.+?),\\s*resets in ((?:\\d+[dhm]\\s*)+|<1m)$', flags:'i', template:'{1}, сброс через {2}', replace:{1:'quotaModelNames', 2:'compactDuration'}},
-        {id:'quotaRefreshFlex237', pattern:'^You have used some of your (weekly limit|5-hour limit|daily limit)[,.]\\s*it will fully refresh in (.+?)\\.?$', flags:'i', template:'Вы использовали часть {1}; он полностью восстановится через {2}.', replace:{1:'localLimitType', 2:'timeParts'}},
-        {id:'quotaHitShort237', pattern:'^You have hit your (weekly limit|5-hour limit|daily limit)[,.]\\s*it refreshes in (.+?)\\.?$', flags:'i', template:'Вы исчерпали {1}. Он обновится через {2}.', replace:{1:'localLimitAccusative', 2:'timeParts'}},
-        {id:'noQuotaUsed237', pattern:'^No quota used\\.\\s*Limit refreshes (\\d+) hours? after your first prompt\\.?$', flags:'i', template:'Квота не израсходована. Лимит обновится через {1} ч после первого запроса.'},
-        {id:'modelRetryFull237', pattern:'^Model unavailable, retrying in (\\d+)s \\(attempt (\\d+)/(\\d+)\\)$', flags:'i', template:'Модель недоступна, повторная попытка через {1} с (попытка {2} из {3})'},
-        {id:'modelRetryTime237', pattern:'^Model unavailable, retrying in (\\d+)s$', flags:'i', template:'Модель недоступна, повторная попытка через {1} с'},
-        {id:'modelRetryAttempt237', pattern:'^Model unavailable, retrying \\(attempt (\\d+)/(\\d+)\\)$', flags:'i', template:'Модель недоступна, повторная попытка (попытка {1} из {2})'},
-        {id:'xHoursFixed237', pattern:'^(\\d+) hours?$', flags:'i', templates:{one:'{1} час', few:'{1} часа', many:'{1} часов', other:'{1} часов'}},
-        {id:'xDaysFixed237', pattern:'^(\\d+) days?$', flags:'i', templates:{one:'{1} день', few:'{1} дня', many:'{1} дней', other:'{1} дней'}},
-        {id:'xWeeksFixed237', pattern:'^(\\d+) weeks?$', flags:'i', templates:{one:'{1} неделя', few:'{1} недели', many:'{1} недель', other:'{1} недель'}},
-        {id:'outOfQuotaResets240', pattern:'^Out of quota\\s*[·•]\\s*resets in (.+)$', flags:'i', template:'Квота исчерпана · сброс через {1}', replace:{1:'compactDuration'}},
-        {id:'remainingCount240', pattern:'^(\\d+) left$', flags:'i', template:'Осталось: {1}'},
-        {id:'contextUsedPercent240', pattern:'^(\\d+(?:[.,]\\d+)?)%\\s*used$', flags:'i', template:'Использовано {1}%', replace:{1:'contextCount240'}},
-        {id:'contextPercentLeft240', pattern:'^(\\d+(?:[.,]\\d+)?)%\\s*left$', flags:'i', template:'Осталось {1}%', replace:{1:'contextCount240'}},
-        {id:'contextTokens240', pattern:'^(\\d+(?:[.,]\\d+)?)([KMB])\\s+of\\s+(\\d+(?:[.,]\\d+)?)([KMB])\\s+tokens$', flags:'i', template:'Использовано {1} {2} из {3} {4} токенов', replace:{1:'contextCount240',2:'contextUnit240',3:'contextCount240',4:'contextUnit240'}},
-        {id:'updatedDateDayMonth240', pattern:'^Updated\\s+(\\d{1,2})\\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(.*)$', flags:'i', template:'Обновлено {1} {2}{3}', replace:{2:'englishMonthGenitive240'}},
-        {id:'updatedDateMonthDay240', pattern:'^Updated\\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\s+(\\d{1,2})(.*)$', flags:'i', template:'Обновлено {2} {1}{3}', replace:{1:'englishMonthGenitive240'}},
-        {id:'updatedDate240', pattern:'^Updated\\s+(.+)$', flags:'i', template:'Обновлено {1}'},
-        {id:'deleteProjectConversations240', pattern:'^Permanently delete (.+?) including ([\\d,\\u00A0\\u202F ]+) active conversations?\\.?$', flags:'i', pluralGroup:2, templates:{one:'Удалить проект «{1}» навсегда вместе с {2} активным диалогом.',few:'Удалить проект «{1}» навсегда вместе с {2} активными диалогами.',many:'Удалить проект «{1}» навсегда вместе с {2} активными диалогами.',other:'Удалить проект «{1}» навсегда вместе с {2} активными диалогами.'}},
-        {id:'imagePreviewNumber240', pattern:'^Open image preview (\\d+) of (\\d+)$', flags:'i', template:'Открыть просмотр изображения {1} из {2}'},
-        {id:'videoPreviewNumber240', pattern:'^Open video preview (\\d+) of (\\d+)$', flags:'i', template:'Открыть просмотр видео {1} из {2}'}
-    );
 
-    let engine = fs.readFileSync(path.join(__dirname,'upstream/engine.jsfrag'), 'utf8');
-    engine = replaceAnchor(engine, 'LOCALE_DATA_PLACEHOLDER', JSON.stringify(locale));
+    let engine = fs.readFileSync(path.join(__dirname,'upstream/engine.jsfrag'), 'utf8').replace(/\r\n/g, '\n');
     engine = replaceAnchor(engine, 'const agContentSelector = [', `const agContentSelector = [
     '[data-testid="user-message-content"]', '[data-testid="agent-response"]',
     '[data-bubble-side="agent"] :is(p,li,blockquote,pre,code,h1,h2,h3,h4,h5,h6,td,th)',
     '[data-print-root]', '.notebook-markdown-cell', '.msg-body',`);
-    locale.inlineMessages.unshift({
-        id:'geminiApiKeyHelper240',
-        selector:'div:has(>a),p:has(>a),span:has(>a)',
-        source:'Add {1} to use Gemini models at API pricing for chats on this computer.',
-        template:'Добавьте {1}, чтобы использовать модели Gemini в диалогах на этом компьютере по тарифам API.',
-        slots:[{selector:'a',text:'your Google AI Studio key'}],
-    });
+    engine = replaceAnchor(engine, "    '.xterm',\n", `    '.xterm',
+    '.material-symbols-outlined',
+    '.material-symbols-rounded',
+    '.material-symbols-sharp',
+    '.material-icons',
+    '.codicon',
+`);
+    engine = replaceAnchor(engine, `function agMatchSplitUiText(element) {
+    const automationEmpty = element.matches('[data-testid="sidecar-list-empty"] p, p[data-testid="sidecar-list-empty"]');
+    const accountPlan = element.matches('div.font-medium');
+    if (!automationEmpty && !accountPlan) return null;
+    const children = [...element.childNodes].filter(node => node.nodeType !== Node.COMMENT_NODE);
+    if (children.length < 2 || children.some(node => node.nodeType !== Node.TEXT_NODE)) return null;
+    const texts = children.map(node => ({ node, source: agSourceText(node) }));
+    const source = agNormalizeInline(texts.map(entry => entry.source).join(''));
+    if (automationEmpty ? !/^No automations(?: yet$| match )/i.test(source) : !/^Your plan[: ]/i.test(source)) return null;
+    const output = translateString(source, element);
+    if (output === source) return null;
+    return { groups: [texts], slots: [], segments: [output] };
+}`, `function agMatchSplitUiText(element) {
+    const automationEmpty = element.matches('[data-testid="sidecar-list-empty"] p, p[data-testid="sidecar-list-empty"]');
+    const accountPlan = element.matches('div.font-medium');
+    const contextUsage = element.matches('[data-testid="context-usage-panel"] span');
+    const genericSplit = !automationEmpty && !accountPlan && !contextUsage && element.matches('span');
+    if (!automationEmpty && !accountPlan && !contextUsage && !genericSplit) return null;
+    const children = [...element.childNodes].filter(node => node.nodeType !== Node.COMMENT_NODE);
+    if (children.length < 2 || children.some(node => node.nodeType !== Node.TEXT_NODE)) return null;
+    const texts = children.map(node => ({ node, source: agSourceText(node) }));
+    const source = agNormalizeInline(texts.map(entry => entry.source).join(''));
+    if (!source || source.length > 180) return null;
+    if (automationEmpty) {
+        if (!/^No automations(?: yet$| match )/i.test(source)) return null;
+    } else if (accountPlan) {
+        if (!/^Your plan[: ]/i.test(source)) return null;
+    } else if (genericSplit) {
+        if (!agLookup(source) && !/^(\\d+(?:[.,]\\d+)?)([KMB])?\\s+of\\s+(\\d+(?:[.,]\\d+)?)([KMB])?\\s+tokens$/i.test(source)) return null;
+    }
+    const output = translateString(source, element);
+    if (output === source) return null;
+    return { groups: [texts], slots: [], segments: [output] };
+}`);
+    engine = replaceAnchor(engine, 'agNormalizeInline(node.textContent) !== agNormalizeInline(translateString(spec.text))', 'agNormalizeInline(node.textContent) !== agNormalizeInline(translateString(spec.text, node))');
+    engine = replaceAnchor(engine, 'const translated = translateString(slot.spec.text);', 'const translated = translateString(slot.spec.text, slot.node);');
+    engine = replaceAnchor(engine, `function isSentenceWithIndependentLink(before, after) {
+    if (before.nodeType !== Node.TEXT_NODE || after.nodeType !== Node.ELEMENT_NODE || after.tagName !== 'A') {
+        return false;
+    }
+    const sentence = (before.nodeValue || '').trim().replace(/\\s+/g, ' ');
+    const label = (after.textContent || '').trim().replace(/\\s+/g, ' ');
+    return agCompleteSentences.has(sentence) && Boolean(agLookup(label) || agTranslatedLabels.has(label));
+}`, `function isSentenceWithIndependentLink(before, after) {
+    if (before.nodeType !== Node.TEXT_NODE || after.nodeType !== Node.ELEMENT_NODE || !after.matches('a,button,[role="link"]')) {
+        return false;
+    }
+    const sentence = (before.nodeValue || '').trim().replace(/\\s+/g, ' ');
+    const label = (after.textContent || '').trim().replace(/\\s+/g, ' ');
+    return (agCompleteSentences.has(sentence) || (/[.!?。！？]$/.test(sentence) && Boolean(agMatchPattern(sentence)))) &&
+        Boolean(agLookup(label) || agTranslatedLabels.has(label));
+}`);
+    engine = replaceAnchor(engine, "if (sibling.matches('[aria-hidden=\"true\"], svg')) {", "if (sibling.matches('[aria-hidden=\"true\"], svg, .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons, .codicon')) {");
+    engine = replaceAnchor(engine, `        if (hasInlineSiblingText(current, 'previousSibling') || hasInlineSiblingText(current, 'nextSibling')) {
+            return true;
+        }
+        if ((display !== 'inline' && display !== 'contents') || parent.matches(agControlSelector)) {
+            return false;
+        }`, `        if ((display !== 'inline' && display !== 'contents') || parent.matches(agControlSelector) || parent.matches('a')) {
+            return false;
+        }
+        if (hasInlineSiblingText(current, 'previousSibling') || hasInlineSiblingText(current, 'nextSibling')) {
+            return true;
+        }`);
     engine = replaceAnchor(engine, 'function translateString(value) {', `function agContextualFreeCapacityLabel(value, element) {
     if (typeof value !== 'string') return null;
     const original = value.trim();
@@ -145,10 +263,21 @@ function build(bytes) {
     return null;
 }
 
+function agContextualContextNumber(value, element) {
+    if (typeof value !== 'string') return null;
+    const dd = element?.closest?.('[data-testid="context-usage-panel"] dd');
+    if (!dd) return null;
+    const m = /^(\\d+(?:[.,]\\d+)?)([KMB])$/i.exec(value.trim());
+    if (!m) return null;
+    const num = m[1].replace('.', ',');
+    const unit = agValueMaps.contextUnit240?.[m[2].toLowerCase()] ?? m[2];
+    return num + ' ' + unit;
+}
+
 function agModelBadgeLabel(value, element) {
     if (typeof value !== 'string') return null;
     const badge = /^new(?:\\s*(ⓘ))?$/i.exec(value.trim());
-    if (!badge || !element?.closest('.bg-secondary.rounded-full') ||
+    if (!badge || !element?.closest('.rounded-full') ||
         !element.closest('[data-testid="model-selector-panel"]')) return null;
     return badge[1] ? 'Выбрать ⓘ' : 'Выбрать';
 }
@@ -172,6 +301,7 @@ const agEffortContexts = [
 const agEffortControlSelector = 'button,[role="button"],[role="option"],[role="menuitem"],[role="menuitemradio"],[role="combobox"],[aria-haspopup],[tabindex="0"]';
 const agModelControlNames = /\\b(?:Gemini|Claude|GPT|Grok|DeepSeek|Llama|Qwen|Orchestrator)\\b/i;
 const agEffortLabelPattern = /(^|[\\s(])(extra(?:[ -]+high)?|xhigh|maximum|max|minimal|medium|high|low)(?:[ \\t]+thinking)?(?=\\)?(?:[ \\t]*(?:·|,|$)))/i;
+const agStandaloneThinkingPattern = /\\(Thinking\\)/i;
 
 function agContextualModelLabel(value, element) {
     const badge = agModelBadgeLabel(value, element);
@@ -182,30 +312,34 @@ function agContextualModelLabel(value, element) {
     const knownContext = customModelName ? null : element?.closest(agEffortContexts);
     const control = customModelName ? null : element?.closest(agEffortControlSelector);
     const controlText = String(control?.innerText || control?.textContent || '').replace(/\\s+/g, ' ').trim();
-    const modelSelector = element?.closest('[data-testid^="model-selector-"]:not([data-testid="model-selector-custom-item"])');
+    const modelSelector = element?.closest('[data-testid^="model-selector-"]:not([data-testid="model-selector-panel"]):not([data-testid="model-selector-custom-item"])');
     const selectorText = String(modelSelector?.innerText || modelSelector?.textContent || '').replace(/\\s+/g, ' ').trim();
     const isModelContext = Boolean(knownContext) || Boolean(control && agModelControlNames.test(controlText) &&
-        (agEffortLabelPattern.test(original) || agEffortLabelPattern.test(controlText)));
+        (agEffortLabelPattern.test(original) || agStandaloneThinkingPattern.test(original) || agEffortLabelPattern.test(controlText)));
     const modelSelectorContext = Boolean(modelSelector && agModelControlNames.test(selectorText) &&
-        (agEffortLabelPattern.test(original) || agEffortLabelPattern.test(selectorText)));
+        (agEffortLabelPattern.test(original) || agStandaloneThinkingPattern.test(original) || agEffortLabelPattern.test(selectorText)));
     if (!isModelContext && !modelSelectorContext) return null;
-    if (agLookup(original) && !agEffortLabelPattern.test(original) && !/^(?:Select model, current:|Model:)\\s*/i.test(original) &&
+    const hasModelPrefix = /^(?:Select model, current:|Model:)\\s*/i.test(original);
+    if (agLookup(original) && !agEffortLabelPattern.test(original) && !agStandaloneThinkingPattern.test(original) && !hasModelPrefix &&
         !/^Orchestrator$/i.test(original)) return null;
-    const localized = original.replace(
+    let localized = original.replace(
         /(^|[\\s(])(extra(?:[ -]+high)?|xhigh|maximum|max|minimal|medium|high|low)(?:[ \\t]+thinking)?(?=\\)?(?:[ \\t]*(?:·|,|$)))/gi,
         (whole, prefix, level) => prefix + (agEffortLabels[level.toLowerCase().replace(/[ -]+/g, ' ')] ?? level),
-    ).replace(/^(Select model, current:\\s*|Model:\\s*)?Orchestrator(?=\\s*(?:·|$|\\())/i, '$1Оркестратор');
-    if (localized === original) return null;
-    return localized.replace(/^Select model, current: /i, 'Выбрать модель, текущая: ')
+    ).replace(/\\(Thinking\\)/gi, '(с рассуждениями)')
+     .replace(/^(Select model, current:\\s*|Model:\\s*)?Orchestrator(?=\\s*(?:·|$|\\())/i, '$1Оркестратор');
+    localized = localized.replace(/^Select model, current: /i, 'Выбрать модель, текущая: ')
         .replace(/^Model: /i, 'Модель: ');
+    return localized === original ? null : localized;
 }
 
 function translateString(value, element) {
     const capacity = agContextualFreeCapacityLabel(value, element);
     if (capacity) return agSpliceLiteral(value, value.trim(), capacity);
+    const contextNum = agContextualContextNumber(value, element);
+    if (contextNum) return agSpliceLiteral(value, value.trim(), contextNum);
     const localized = agContextualModelLabel(value, element);
     if (localized) return agSpliceLiteral(value, value.trim(), localized);`);
-    engine = replaceAnchor(engine, '    if (!trimmed || !hasTranslation(trimmed)) {', `    if (agContextualModelLabel(trimmed, parent)) return true;
+    engine = replaceAnchor(engine, '    if (!trimmed || !hasTranslation(trimmed)) {', `    if (agContextualFreeCapacityLabel(trimmed, parent) || agContextualContextNumber(trimmed, parent) || agContextualModelLabel(trimmed, parent)) return true;
     if (!trimmed || !(hasTranslation(agNormalizeInline(trimmed)) || agLookupMetadata(agNormalizeInline(trimmed), parent))) {`);
     engine = replaceAnchor(engine, 'translateString(current);', 'translateString(current, element);');
     engine = replaceAnchor(engine, '    const element = root;', `    const element = root;
@@ -221,6 +355,9 @@ function translateString(value, element) {
     if (parent.closest('[role="tooltip"]') && (trimmed === 'Select Environment' || /^Models (?:within|in) this group:?$/i.test(trimmed))) return true;
     if (trimmed === 'From settings' && parent.closest('[data-testid="permissions-default-tag"]')) return true;
     return !isSentenceFragment(node);`);
+    // Replace LOCALE_DATA_PLACEHOLDER LAST so dictionary text can never collide with code anchors
+    engine = replaceAnchor(engine, 'LOCALE_DATA_PLACEHOLDER', JSON.stringify(locale));
+
     const core = `(() => {\n'use strict';\nif (globalThis.__antigravityLocalRu) return;\nglobalThis.__antigravityLocalRu = true;\n${engine}\n})();`;
     const changes = new Map();
     const put = (name, source) => {
@@ -229,7 +366,12 @@ function translateString(value, element) {
     };
     const preload = get('dist/preload.js');
     if (/antigravity-i18n:begin|ANTIGRAVITY LOCALIZATION|__AGY_MODEL_PATCH_START__|ext-setting-injection/i.test(preload)) throw new Error('Preload includes another modification. Start from the matching original ASAR.');
-    put('dist/preload.js', `${preload}\n${marker}\nif (process.isMainFrame !== false) {\n${core}\n}\n`);
+    let patchedPreload = replaceAnchor(
+        preload,
+        `message: "Couldn't connect to the SSH host. See the app log.",`,
+        `message: ${JSON.stringify(translate("Couldn't connect to the SSH host. See the app log."))},`,
+    );
+    put('dist/preload.js', `${patchedPreload}\n${marker}\nif (process.isMainFrame !== false) {\n${core}\n}\n`);
 
     // The isolated translator receives no Electron or IPC objects. Only Antigravity plugin frames use this hook.
     const pluginHook = `
@@ -244,7 +386,7 @@ function translateString(value, element) {
 
     let menuJs = get('dist/menu.js');
     const nativeMenu = {...menu, ...Object.fromEntries(Object.keys(menu).filter(k => Object.hasOwn(reviewed,k)).map(k => [k,reviewed[k]]))};
-    for (const key of ['Workspace','New Window','Open workspaces','Application Menu','Check for Updates','Open with','View']) {
+    for (const key of ['Workspace','New Window','Open workspaces','Application Menu','Check for Updates','Open with','View','Delete','Paste and Match Style']) {
         if (dictionary.has(key)) nativeMenu[key] = translate(key);
     }
     const menuFragment = `
@@ -271,8 +413,13 @@ function localMenuLabelMatches(label, original) {
         let source = result.source;
         if (moduleName === 'main') {
             const anchor = 'const electron_1 = require("electron");';
-            source = replaceAnchor(source, anchor, `${anchor}\nif (!electron_1.app.commandLine.hasSwitch('lang')) electron_1.app.commandLine.appendSwitch('lang', 'ru');`);
-            source = replaceAnchor(source, 'label: `Open ${electron_1.app.getName()}`', 'label: `Открыть ${electron_1.app.getName()}`');
+            source = replaceAnchors(source, [
+                [anchor, `${anchor}\nif (!electron_1.app.commandLine.hasSwitch('lang')) electron_1.app.commandLine.appendSwitch('lang', 'ru');`],
+                ['label: `Open ${electron_1.app.getName()}`', 'label: `Открыть ${electron_1.app.getName()}`'],
+                ['message: `The WSL distro "${WSL_DISTRO}" is no longer installed.`', 'message: `Дистрибутив WSL «${WSL_DISTRO}» больше не установлен.`'],
+                ['const msg = `language_server binary not found at:\\n${languageServer_1.LS_BINARY}\\n\\nPlease build set a valid location.`;', 'const msg = `Исполняемый файл language_server не найден по пути:\\n${languageServer_1.LS_BINARY}\\n\\nУкажите корректное расположение.`;'],
+                ['const msg = `Failed to install the server into WSL distro "${WSL_DISTRO}":\\n${err.message}`;', 'const msg = `Не удалось установить сервер в дистрибутив WSL «${WSL_DISTRO}»:\\n${err.message}`;'],
+            ]);
         }
         if (moduleName === 'tray') {
             const helperStart = source.indexOf('function formatRunningAgentsLabel(count) {');
@@ -296,6 +443,233 @@ function localMenuLabelMatches(label, original) {
             const anchor = 'function buildContextMenuTemplate(items, onSelect) {';
             source = replaceAnchor(source, anchor, `const localContextLabels = new Map(Object.entries(${JSON.stringify(labels)}));\n${anchor}`);
             source = replaceAnchor(source, "label: item.label ?? '',", "label: localContextLabels.get(item.label) ?? item.label ?? '',", 2);
+        }
+        if (moduleName === 'updater') {
+            source = replaceAnchors(source, [
+                ['MenuUpdateStep["CheckForUpdates"] = "Check for Updates";', 'MenuUpdateStep["CheckForUpdates"] = "Проверить обновления";'],
+                ['MenuUpdateStep["CheckingForUpdates"] = "Checking for Updates...";', 'MenuUpdateStep["CheckingForUpdates"] = "Проверка обновлений…";'],
+                ['MenuUpdateStep["DownloadingUpdate"] = "Downloading Update...";', 'MenuUpdateStep["DownloadingUpdate"] = "Загрузка обновления…";'],
+                ['MenuUpdateStep["RestartToUpdate"] = "Restart to Update";', 'MenuUpdateStep["RestartToUpdate"] = "Перезапустить для обновления";'],
+            ]);
+        }
+        if (moduleName === 'customWindowControls') {
+            source = replaceAnchor(source,
+                `const WINDOW_CONTROL_LABELS = {\n    minimize: 'Minimize',\n    maximize: 'Maximize',\n    close: 'Close',\n};`,
+                `const WINDOW_CONTROL_LABELS = {\n    minimize: ${JSON.stringify(translate('Minimize'))},\n    maximize: ${JSON.stringify(translate('Maximize'))},\n    close: ${JSON.stringify(translate('Close'))},\n};`,
+            );
+        }
+        if (moduleName === 'desktopTrayController') {
+            source = replaceAnchors(source, [
+                [`const STATUS_TEXT = {\n    needs_confirmation: 'Needs confirmation',\n    needs_permission: 'Needs permission',\n    in_control: "You're in control",\n    working: 'Working',\n};`,
+                 `const STATUS_TEXT = {\n    needs_confirmation: ${JSON.stringify(translate('Needs confirmation'))},\n    needs_permission: ${JSON.stringify(translate('Needs permission'))},\n    in_control: ${JSON.stringify(translate("You're in control"))},\n    working: ${JSON.stringify(translate('Working'))},\n};`],
+                ["label: sanitizeTrayLabel(a.actor.label) || 'Agent',", `label: sanitizeTrayLabel(a.actor.label) || ${JSON.stringify(translate('Agent'))},`],
+            ]);
+        }
+        if (moduleName === 'cablev2') {
+            source = replaceAnchors(source, [
+                ['<html lang="en">', '<html lang="ru">'],
+                ["modal?.updateStatus('Connecting to your device…');", `modal?.updateStatus(${JSON.stringify(translate('Connecting to your device…'))});`],
+                ["modal?.updateStatus('Verify on your device to continue…');", `modal?.updateStatus(${JSON.stringify(translate('Verify on your device to continue…'))});`],
+            ]);
+        }
+        if (moduleName === 'deviceChooser') {
+            source = replaceAnchors(source, [
+                [`const KIND_NOUNS = {\n    hid: 'HID device',\n    usb: 'USB device',\n    serial: 'serial port',\n};`,
+                 `const KIND_NOUNS = {\n    hid: ${JSON.stringify(translate('HID device'))},\n    usb: ${JSON.stringify(translate('USB device'))},\n    serial: ${JSON.stringify(translate('serial port'))},\n};`],
+                ["'Unknown device'", JSON.stringify(translate('Unknown device')), 2],
+                ['message: `${origin} wants to connect to a ${KIND_NOUNS[kind]}`', 'message: `${origin} запрашивает подключение: ${KIND_NOUNS[kind]}`'],
+            ]);
+        }
+        if (moduleName === 'webauthn') {
+            source = replaceAnchors(source, [
+                ['return `Account ${index + 1}`;', 'return `Аккаунт ${index + 1}`;'],
+                ["const rpLabel = details.relyingPartyId || 'this site';", `const rpLabel = details.relyingPartyId || ${JSON.stringify(translate('this site'))};`],
+                ['message: `Sign in to ${rpLabel}`,', 'message: `Войти на ${rpLabel}`,'],
+            ]);
+        }
+        if (moduleName === 'webviewPopupSecurity') {
+            source = replaceAnchors(source, [
+                [`const POPUP_TITLE_SECURITY_LABELS = {\n    secure: '',\n    insecure: 'Not secure',\n    dangerous: '⚠ Not secure',\n    neutral: '',\n};`,
+                 `const POPUP_TITLE_SECURITY_LABELS = {\n    secure: '',\n    insecure: ${JSON.stringify(translate('Not secure'))},\n    dangerous: ${JSON.stringify(translate('⚠ Not secure'))},\n    neutral: '',\n};`],
+                [`const NOT_SECURE_SUMMARY = [\n    'Your connection to this site is not secure',\n    'You should not enter any sensitive information on this site (for ' +\n        'example, passwords or credit cards), because it could be stolen by ' +\n        'attackers.',\n];`,
+                 `const NOT_SECURE_SUMMARY = [\n    ${JSON.stringify(translate('Your connection to this site is not secure'))},\n    ${JSON.stringify(translate('You should not enter any sensitive information on this site (for example, passwords or credit cards), because it could be stolen by attackers.'))},\n];`],
+                [`const SECURITY_LEVEL_SUMMARIES = {\n    secure: [\n        'Connection is secure',\n        'Your information (for example, passwords or credit card numbers) is ' +\n            'private when it is sent to this site.',\n    ],\n    insecure: NOT_SECURE_SUMMARY,\n    dangerous: NOT_SECURE_SUMMARY,\n    neutral: ['Connection security information is not available for this page'],\n};`,
+                 `const SECURITY_LEVEL_SUMMARIES = {\n    secure: [\n        ${JSON.stringify(translate('Connection is secure'))},\n        ${JSON.stringify(translate('Your information (for example, passwords or credit card numbers) is private when it is sent to this site.'))},\n    ],\n    insecure: NOT_SECURE_SUMMARY,\n    dangerous: NOT_SECURE_SUMMARY,\n    neutral: [${JSON.stringify(translate('Connection security information is not available for this page'))}],\n};`],
+                ["return ms > 0 ? new Date(ms).toLocaleString() : 'unknown';", `return ms > 0 ? new Date(ms).toLocaleString() : ${JSON.stringify(translate('unknown'))};`],
+                ["lines.push('', state.level === 'secure' ? 'Certificate is valid' : 'Certificate details');", `lines.push('', state.level === 'secure' ? ${JSON.stringify(translate('Certificate is valid'))} : ${JSON.stringify(translate('Certificate details'))});`],
+                ['lines.push(`Error: ${state.certificateError}`);', 'lines.push(`Ошибка: ${state.certificateError}`);'],
+                ['lines.push(`Issued to: ${certificate.subjectName}`, `Issued by: ${certificate.issuer}`, `Valid from: ${formatDate(certificate.validFromMs)}`, `Valid until: ${formatDate(certificate.validToMs)}`);',
+                 'lines.push(`Кому выдан: ${certificate.subjectName}`, `Кем выдан: ${certificate.issuer}`, `Действителен с: ${formatDate(certificate.validFromMs)}`, `Действителен до: ${formatDate(certificate.validToMs)}`);'],
+                ['lines.push(`Protocol: ${certificate.protocol}`);', 'lines.push(`Протокол: ${certificate.protocol}`);'],
+                ["message: extractOrigin(state.url) ?? (state.url || 'This page'),", `message: extractOrigin(state.url) ?? (state.url || ${JSON.stringify(translate('This page'))}),`],
+            ]);
+        }
+        if (moduleName === 'wsl') {
+            source = replaceAnchors(source, [
+                ['error: `This folder belongs to the WSL distro "${unc[1]}", but this window is connected to "${distro}".`,', 'error: `Эта папка относится к дистрибутиву WSL «${unc[1]}», а текущее окно подключено к «${distro}».`,'],
+                ["warning: 'This folder is on the Windows filesystem. Accessing it from WSL (via /mnt) can be slow — for best performance keep projects inside the WSL filesystem.',",
+                 `warning: ${JSON.stringify(translate('This folder is on the Windows filesystem. Accessing it from WSL (via /mnt) can be slow — for best performance keep projects inside the WSL filesystem.'))},`],
+                ['return { error: `This location cannot be opened in WSL: ${winPath}` };', 'return { error: `Это расположение нельзя открыть в WSL: ${winPath}` };'],
+                ["onStatus?.('Downloading the Antigravity binary\\u2026');", `onStatus?.(${JSON.stringify(translate('Downloading the Antigravity binary…'))});`],
+                ['onStatus?.(`Installing into ${distro}\\u2026`);', 'onStatus?.(`Установка в ${distro}…`);'],
+            ]);
+        }
+        if (moduleName === 'disconnectedPage') {
+            source = replaceAnchors(source, [
+                [`const BODY_BUTTON_LABELS = {\n    reconnect: 'Reconnect',\n    stop: 'Stop Server',\n    close: 'Close',\n};`,
+                 `const BODY_BUTTON_LABELS = {\n    reconnect: ${JSON.stringify(translate('Reconnect'))},\n    stop: ${JSON.stringify(translate('Stop Server'))},\n    close: ${JSON.stringify(translate('Close'))},\n};`],
+                [`    const title = restarting\n        ? 'Restarting…'\n        : connecting\n            ? 'Reconnecting…'\n            : 'Disconnected';`,
+                 `    const title = restarting\n        ? ${JSON.stringify(translate('Restarting…'))}\n        : connecting\n            ? ${JSON.stringify(translate('Reconnecting…'))}\n            : ${JSON.stringify(translate('Disconnected'))};`],
+                ['? `Restarting the Antigravity server on ${host}…`', '? `Перезапуск сервера Antigravity на ${host}…`'],
+                ['? `Reconnecting to ${host}…`', '? `Повторное подключение к ${host}…`'],
+                [': `Disconnected from ${host}`;', ': `Отключено от ${host}`;'],
+                ["? 'This window opens it again once it has started.'", `? ${JSON.stringify(translate('This window opens it again once it has started.'))}`],
+                ['? `Its server on ${host} stopped, and its agents with it.`', '? `Сервер на ${host} остановлен, а вместе с ним — и его агенты.`'],
+                [': `Agents keep running on ${host}.`', ': `Агенты продолжают работать на ${host}.`'],
+                ['? `Its agents on ${host} stopped with it.`', '? `Агенты на ${host} остановились вместе с ним.`'],
+                [': `Agents keep running on ${host} unless its server stopped.`;', ': `Агенты продолжают работать на ${host}, если только сервер не остановлен.`;'],
+            ]);
+        }
+        if (moduleName === 'sshPrompts') {
+            source = replaceAnchors(source, [
+                ["const TOUCH_TITLE = 'Touch your security key';", `const TOUCH_TITLE = ${JSON.stringify(translate('Touch your security key'))};`],
+                ["(who) => (isAccount(who) ? ['Password', who] : undefined)", `(who) => (isAccount(who) ? [${JSON.stringify(translate('Password'))}, who] : undefined)`],
+                ["(who) => (isAccount(who) ? ['Current password', who] : undefined)", `(who) => (isAccount(who) ? [${JSON.stringify(translate('Current password'))}, who] : undefined)`],
+                ["(who) => (isAccount(who) ? ['New password', who] : undefined)", `(who) => (isAccount(who) ? [${JSON.stringify(translate('New password'))}, who] : undefined)`],
+                ["(who) => (isAccount(who) ? ['Confirm new password', who] : undefined)", `(who) => (isAccount(who) ? [${JSON.stringify(translate('Confirm new password'))}, who] : undefined)`],
+                ["(key) => ['Passphrase', baseName(key)]", `(key) => [${JSON.stringify(translate('Passphrase'))}, baseName(key)]`],
+                ["return ['PIN', what.slice(1, -1)];", `return [${JSON.stringify(translate('PIN'))}, what.slice(1, -1)];`],
+                ["return key < 0 ? undefined : ['PIN', baseName(what.slice(key + 5))];", `return key < 0 ? undefined : [${JSON.stringify(translate('PIN'))}, baseName(what.slice(key + 5))];`],
+                ['? `Trust ${hostName(host.split(\' (\')[0])}?`', '? `Доверять ${hostName(host.split(\' (\')[0])}?`'],
+                ['? `Connect to ${hostName(host)} anyway?`', '? `Всё равно подключиться к ${hostName(host)}?`'],
+                ['return key ? `Add ${baseName(key.split(\' (\')[0])} to ssh-agent?` : undefined;', 'return key ? `Добавить ${baseName(key.split(\' (\')[0])} в ssh-agent?` : undefined;'],
+                ['return `Question from ${who}`;', 'return `Вопрос от ${who}`;'],
+                ['return `Verification code for ${who}`;', 'return `Код подтверждения для ${who}`;'],
+                ['return `Password for ${who}`;', 'return `Пароль для ${who}`;'],
+                ['return /\\bpin\\b/i.test(text) ? `PIN for ${who}` : `Sign in to ${who}`;', 'return /\\bpin\\b/i.test(text) ? `ПИН-код для ${who}` : `Вход для ${who}`;'],
+                ["buttons: confirm ? ['Yes', 'No'] : ['Cancel'],", `buttons: confirm ? [${JSON.stringify(translate('Yes'))}, ${JSON.stringify(translate('No'))}] : [${JSON.stringify(translate('Cancel'))}],`],
+            ]);
+        }
+        if (moduleName === 'sshErrorText') {
+            source = replaceAnchors(source, [
+                ['return `Error code: ${err.code}\\nLogs: ${logPath()}`;', 'return `Код ошибки: ${err.code}\\nЖурнал: ${logPath()}`;'],
+                ['return err.reportedByRemote ? `${label} reported: ${text}` : text;', 'return err.reportedByRemote ? `Ответ от ${label}: ${text}` : text;'],
+                [": 'The connection was closed before it finished.';", `: ${JSON.stringify(translate('The connection was closed before it finished.'))};`],
+                ['return `Windows SSH hosts aren\'t supported yet. ${sshArgs_1.LINUX_HOST_NEEDED}`;', 'return `SSH-хосты на Windows пока не поддерживаются. ${sshArgs_1.LINUX_HOST_NEEDED}`;'],
+                ['return pointsToLog ? `${text}\\nLogs: ${logPath()}` : text;', 'return pointsToLog ? `${text}\\nЖурнал: ${logPath()}` : text;'],
+            ]);
+        }
+        if (moduleName === 'sshConnection') {
+            source = replaceAnchors(source, [
+                ['return `Checking ${label}…`;', 'return `Проверка ${label}…`;'],
+                ['return `Waiting for another window to finish installing on ${label}…`;', 'return `Ожидание завершения установки в другом окне на ${label}…`;'],
+                ['return `Replacing an invalid server binary on ${label}…`;', 'return `Замена повреждённого файла сервера на ${label}…`;'],
+                ['return `Downloading the Antigravity server on ${label}…`;', 'return `Загрузка сервера Antigravity на ${label}…`;'],
+                ['return `Installed the Antigravity server on ${label}.`;', 'return `Сервер Antigravity установлен на ${label}.`;'],
+                ['return `Starting the Antigravity server on ${label}…`;', 'return `Запуск сервера Antigravity на ${label}…`;'],
+                ['return `Connecting to the running server on ${label}…`;', 'return `Подключение к запущенному серверу на ${label}…`;'],
+                ['return `Restarting the Antigravity server on ${label}…`;', 'return `Перезапуск сервера Antigravity на ${label}…`;'],
+                ["return `Checking whether another host still runs your Antigravity server…`;", `return ${JSON.stringify(translate('Checking whether another host still runs your Antigravity server…'))};`],
+                ['return `Moving the Antigravity server to ${label}…`;', 'return `Перенос сервера Antigravity на ${label}…`;'],
+            ]);
+        }
+        if (moduleName === 'sshArgs') {
+            source = replaceAnchors(source, [
+                ["exports.LINUX_HOST_NEEDED = 'Antigravity needs a Linux host on x64 or arm64 with glibc 2.26 or newer.';", `exports.LINUX_HOST_NEEDED = ${JSON.stringify(translate('Antigravity needs a Linux host on x64 or arm64 with glibc 2.26 or newer.'))};`],
+                ['return `Couldn\'t connect to the SSH host (${String(code)}).`;', 'return `Не удалось подключиться к SSH-хосту (${String(code)}).`;'],
+                [`const AUTH_FAILED_TEXT = {\n    yes: 'SSH authentication failed. Check your password, code or keys, then try again.',\n    onReconnect: 'SSH authentication failed. Click Reconnect to sign in again.',\n    no: "SSH authentication failed. Antigravity can't answer password or code prompts on Windows yet: set up key-based login with ssh-agent, then try again.",\n};`,
+                 `const AUTH_FAILED_TEXT = {\n    yes: ${JSON.stringify(translate('SSH authentication failed. Check your password, code or keys, then try again.'))},\n    onReconnect: ${JSON.stringify(translate('SSH authentication failed. Click Reconnect to sign in again.'))},\n    no: ${JSON.stringify(translate("SSH authentication failed. Antigravity can't answer password or code prompts on Windows yet: set up key-based login with ssh-agent, then try again."))},\n};`],
+                ['return "That SSH host isn\'t valid. Enter an alias from your SSH config or a host like user@host or user@host:2222.";', `return ${JSON.stringify(translate("That SSH host isn't valid. Enter an alias from your SSH config or a host like user@host or user@host:2222."))};`],
+                ['? "The host\'s SSH key is unknown or has changed. Save it with ssh in a terminal. If it changed, ask the host\'s owner first: the connection may be intercepted."', `? ${JSON.stringify(translate("The host's SSH key is unknown or has changed. Save it with ssh in a terminal. If it changed, ask the host's owner first: the connection may be intercepted."))}`],
+                [': "The host\'s SSH key has changed or isn\'t trusted. If it changed, ask the host\'s owner first: the connection may be intercepted.";', `: ${JSON.stringify(translate("The host's SSH key has changed or isn't trusted. If it changed, ask the host's owner first: the connection may be intercepted."))};`],
+                ["return `Couldn't connect to the SSH host. Check its name, your network and ssh config (e.g. a ProxyCommand), and that ssh to it works in a terminal${prompts === 'no' ? ' without a prompt' : ''}.`;",
+                 "return `Не удалось подключиться к SSH-хосту. Проверьте его имя, сеть и конфигурацию SSH (например, ProxyCommand) и убедитесь, что ssh подключается к нему в терминале${prompts === 'no' ? ' без интерактивных запросов' : ''}.`;"],
+                ['return "SSH can\'t use your SSH config file. Fix the problem ssh reports, or choose another config file.";', `return ${JSON.stringify(translate("SSH can't use your SSH config file. Fix the problem ssh reports, or choose another config file."))};`],
+                ["return 'SSH port forwarding failed. Make sure the server allows TCP forwarding (AllowTcpForwarding) for your account, then try again.';", `return ${JSON.stringify(translate('SSH port forwarding failed. Make sure the server allows TCP forwarding (AllowTcpForwarding) for your account, then try again.'))};`],
+                ['return `The SSH host isn\'t supported. ${exports.LINUX_HOST_NEEDED} Windows and macOS hosts aren\'t supported yet.`;', 'return `Этот SSH-хост не поддерживается. ${exports.LINUX_HOST_NEEDED} Хосты на Windows и macOS пока не поддерживаются.`;'],
+                ["return 'Another host that shares your home directory runs the Antigravity server. Connect to that host, or connect again and choose Take Over.';", `return ${JSON.stringify(translate('Another host that shares your home directory runs the Antigravity server. Connect to that host, or connect again and choose Take Over.'))};`],
+                ['return "Couldn\'t install the Antigravity server on the SSH host. Make sure it has free disk space, and that it or this computer can download from the internet.";', `return ${JSON.stringify(translate("Couldn't install the Antigravity server on the SSH host. Make sure it has free disk space, and that it or this computer can download from the internet."))};`],
+                ['return `The Antigravity server failed to start on the SSH host. See its log in ~/${types_1.REMOTE_INSTALL_ROOT}/data on that host.`;', 'return `Не удалось запустить сервер Antigravity на SSH-хосте. Подробности см. в журнале ~/${types_1.REMOTE_INSTALL_ROOT}/data на этом хосте.`;'],
+                ["return 'The remote server is out of date. Reconnect to restart and update it.';", `return ${JSON.stringify(translate('The remote server is out of date. Reconnect to restart and update it.'))};`],
+                ["return 'The Antigravity server on the SSH host stopped. Reconnect to start it again.';", `return ${JSON.stringify(translate('The Antigravity server on the SSH host stopped. Reconnect to start it again.'))};`],
+                ["return 'The SSH connection closed. Check your network connection, then reconnect.';", `return ${JSON.stringify(translate('The SSH connection closed. Check your network connection, then reconnect.'))};`],
+                ["return 'The connection was cancelled.';", `return ${JSON.stringify(translate('The connection was cancelled.'))};`],
+                ['return "Couldn\'t connect to the SSH host. Try ssh to it in a terminal, and see the Antigravity log for details.";', `return ${JSON.stringify(translate("Couldn't connect to the SSH host. Try ssh to it in a terminal, and see the Antigravity log for details."))};`],
+            ]);
+        }
+        if (moduleName === 'sshConfigHosts') {
+            source = replaceAnchors(source, [
+                ["const NOT_CONFIG = \"isn't an SSH config file\";", `const NOT_CONFIG = ${JSON.stringify(translate("isn't an SSH config file"))};`],
+                ["const CHOOSE_CONFIG = 'Choose a file of ssh settings, such as ~/.ssh/config.';", `const CHOOSE_CONFIG = ${JSON.stringify(translate('Choose a file of ssh settings, such as ~/.ssh/config.'))};`],
+                ["const UNREADABLE = \"is saved in a way ssh can't read\";", `const UNREADABLE = ${JSON.stringify(translate("is saved in a way ssh can't read"))};`],
+                ["const SAVE_AS_UTF8 = 'Save it as UTF-8 without a byte-order mark.';", `const SAVE_AS_UTF8 = ${JSON.stringify(translate('Save it as UTF-8 without a byte-order mark.'))};`],
+                ['const BINARY = notConfig("it\'s a binary file");', `const BINARY = notConfig(${JSON.stringify(translate("it's a binary file"))});`],
+                ["const KEY = notConfig('it holds a key or certificate');", `const KEY = notConfig(${JSON.stringify(translate('it holds a key or certificate'))});`],
+                ["const PUBLIC_KEYS = notConfig('it holds SSH public keys, like a .pub or authorized_keys file');", `const PUBLIC_KEYS = notConfig(${JSON.stringify(translate('it holds SSH public keys, like a .pub or authorized_keys file'))});`],
+                ["const HOST_KEYS = notConfig('it lists SSH host keys, like known_hosts');", `const HOST_KEYS = notConfig(${JSON.stringify(translate('it lists SSH host keys, like known_hosts'))});`],
+                ["why: 'it starts with a byte-order mark',", `why: ${JSON.stringify(translate('it starts with a byte-order mark'))},`],
+                ["why: \"it's saved as UTF-16\",", `why: ${JSON.stringify(translate("it's saved as UTF-16"))},`],
+                ["throw invalid('must be a path on one line.');", `throw invalid(${JSON.stringify(translate('must be a path on one line.'))});`],
+                ['throw invalid(`must be an absolute path (got ${shown}).`);', 'throw invalid(`должен быть абсолютным путём (получено: ${shown}).`);'],
+                ['throw invalid(`must be on one of this computer\'s drives (got ${shown}).`);', 'throw invalid(`должен находиться на одном из дисков этого компьютера (получено: ${shown}).`);'],
+                ['throw invalid(`can\'t be on a network share (${shown}).`);', 'throw invalid(`не может находиться в сетевой папке (${shown}).`);'],
+                ['${shown} doesn\'t exist or can\'t be read.', 'Файл ${shown} не существует или недоступен для чтения.', 2],
+                ['throw invalid(`${shown} isn\'t a file.`);', 'throw invalid(`Путь ${shown} не является файлом.`);'],
+                ['throw invalid(`${shown} can be changed by others: it must be yours or root\'s, and not group- or world-writable.`);', 'throw invalid(`Файл ${shown} доступен для изменения другим пользователям: он должен принадлежать вам или root и не иметь прав на запись для группы или остальных.`);'],
+                ['? invalid(`${shown} is now a link: choose the file again.`)', '? invalid(`Файл ${shown} теперь является ссылкой: выберите файл заново.`)'],
+                ['throw invalid(`${shown} is over 4 MiB.`);', 'throw invalid(`Размер файла ${shown} превышает 4 МиБ.`);'],
+                ['`The SSH config file ${problem}`', '`Файл конфигурации SSH ${problem}`'],
+            ]);
+        }
+        if (moduleName === 'sshBridge') {
+            source = replaceAnchor(source,
+                "const BAD_CONFIG_FILE = 'The SSH config file must be a path of at most 4 KiB.';",
+                `const BAD_CONFIG_FILE = ${JSON.stringify(translate('The SSH config file must be a path of at most 4 KiB.'))};`,
+            );
+        }
+        if (moduleName === 'remoteManager') {
+            source = replaceAnchors(source, [
+                ['message: `${name} can\'t be the SSH config file`,', 'message: `Файл «${name}» нельзя использовать как конфигурацию SSH`,'],
+                ["'Sign-in failed'", JSON.stringify(translate('Sign-in failed')), 2],
+                ['message: `Stop the Antigravity server on ${entry.label}?`,', 'message: `Остановить сервер Antigravity на ${entry.label}?`,'],
+                ['message: `Not connected to ${label}`,', 'message: `Нет подключения к ${label}`,'],
+                ['message: `Allow ${label} to use your microphone?`,', 'message: `Разрешить хосту ${label} использовать ваш микрофон?`,'],
+                ['detail: `The page in this window comes from ${label}. If you allow it, that ` +', 'detail: `Страница в этом окне загружена с ${label}. Если вы разрешите, этот ` +'],
+                ['"host can use this computer\'s microphone for voice whenever one of " +', '"хост сможет использовать микрофон вашего компьютера для голосового ввода, пока открыто " +'],
+                ["'its windows is open. Antigravity asks again after you quit it.',", "'любое его окно. После выхода из Antigravity запрос появится снова.',"],
+                ['message: `Sign in to your organization for ${entry.label}?`,', 'message: `Войти в аккаунт организации для ${entry.label}?`,'],
+                ["detail: 'Continue only if you just chose to sign in with your organization ' +", "detail: 'Продолжайте только в том случае, если вы только что выбрали вход через организацию ' +"],
+                ['`in this window. ${entry.label} will get access to your ` +', '`в этом окне. Хост ${entry.label} получит доступ к аккаунту ` +'],
+                ['"organization\'s Google Cloud account.\\n" +', '"Google Cloud вашей организации.\\n" +'],
+                ['`Workforce pool: ${names[1]}  Provider: ${names[2]}`', '`Пул сотрудников: ${names[1]}  Поставщик: ${names[2]}`'],
+                [': `Identity provider: ${provider}`),', ': `Поставщик удостоверений: ${provider}`),'],
+                ['message: `Finish this sign-in on ${entry.label}?`,', 'message: `Завершить вход на ${entry.label}?`,'],
+                ['detail: `Continue only if you just chose to sign in from the ${entry.label} ` +', 'detail: `Продолжайте только в том случае, если вы только что начали вход из окна ${entry.label}. ` +'],
+                ["'window. Your browser opens the sign-in page; once you sign in, ' +", "'Браузер откроет страницу входа; после авторизации ' +"],
+                ['`${entry.label} gets access to that account.\\n` +', '`хост ${entry.label} получит доступ к этому аккаунту.\\n` +'],
+                ['`Sign-in page: ${(0, types_1.sanitizeRemoteText)(new URL(origin).host, 200)}`,', '`Страница входа: ${(0, types_1.sanitizeRemoteText)(new URL(origin).host, 200)}`,'],
+                ['`This window\'s Antigravity server runs on ${host}, another machine that shares your home directory.`', '`Сервер Antigravity этого окна запущен на ${host} — другой машине с общим домашним каталогом.`'],
+                ['`Your Antigravity server runs on ${host}, another machine that shares your home directory.`', '`Ваш сервер Antigravity запущен на ${host} — другой машине с общим домашним каталогом.`'],
+                ['`${host}, another machine that shares your home directory, started your Antigravity server.`', '`Машина ${host}, использующая с вами общий домашний каталог, запустила ваш сервер Antigravity.`'],
+                ['`${label} reached ${here} this time. Cancel and reconnect to try again for ${host}, or take over to stop the server on ${host}, and its agents, and run it on ${here} instead.`', '`На этот раз подключение ${label} попало на ${here}. Нажмите «Отмена» и переподключитесь, чтобы снова попасть на ${host}, или выберите «Перехватить управление», чтобы остановить сервер на ${host} вместе с агентами и запустить его на ${here}.`'],
+                ['`${label} reached ${here}. Take over to stop the server on ${host}, and its agents, and run it on ${here} instead. To keep it running, connect to ${host}.`', '`Подключение ${label} попало на ${here}. Выберите «Перехватить управление», чтобы остановить сервер на ${host} вместе с агентами и запустить его на ${here}. Чтобы оставить его работать, подключитесь к ${host}.`'],
+                ['`${label} reached ${here}. Take over only if that server no longer runs, for example if ${host} was shut down or replaced: if it still runs, both servers would write the same files. To check, connect to ${host}.`', '`Подключение ${label} попало на ${here}. Перехватывайте управление только если тот сервер больше не работает (например, ${host} выключен или заменён): если он ещё запущен, оба сервера будут записывать одни и те же файлы. Чтобы проверить, подключитесь к ${host}.`'],
+            ]);
+        }
+        if (moduleName === 'signInCallback') {
+            source = replaceAnchors(source, [
+                ["<!doctype html><html lang=\"en\">", "<!doctype html><html lang=\"ru\">"],
+                ["const SIGNED_IN = page('You have successfully authenticated.', 'You can close this tab and return to Antigravity.');",
+                 `const SIGNED_IN = page(${JSON.stringify(translate('You have successfully authenticated.'))}, ${JSON.stringify(translate('You can close this tab and return to Antigravity.'))});`],
+                ['return page("Sign-in didn\'t finish", `Antigravity couldn\'t reach ${host} to finish signing in. ` +',
+                 `return page(${JSON.stringify(translate("Sign-in didn't finish"))}, \`Antigravity не удалось связаться с \${host} для завершения входа. \` +`],
+                ["'Sign in again from Antigravity.');", "'Повторите вход из Antigravity.');", 2],
+                ['return page("Sign-in didn\'t finish", \'This sign-in came back from another server than the sign-in page you \' +',
+                 `return page(${JSON.stringify(translate("Sign-in didn't finish"))}, 'Ответ на вход пришёл с другого сервера, отличного от выбранной вами страницы входа, ' +`],
+                ['`agreed to, so Antigravity didn\'t pass it on to ${host}.`);', '`поэтому Antigravity не передал его хосту ${host}.`);'],
+                ['return page("Sign-in didn\'t finish", `Antigravity on ${host} couldn\'t finish signing in (HTTP ${status}). ` +',
+                 `return page(${JSON.stringify(translate("Sign-in didn't finish"))}, \`Antigravity на \${host} не удалось завершить вход (HTTP \${status}). \` +`],
+            ]);
         }
         if (source !== original.data.toString('utf8')) put(name, source);
     }
@@ -345,4 +719,3 @@ function main() {
 
 try { main(); }
 catch (error) { console.error(error.message); process.exitCode = 1; }
-

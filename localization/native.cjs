@@ -3,7 +3,7 @@
 const acorn = require('acorn');
 
 const visibleFields = new Set(['label', 'title', 'message', 'detail', 'placeholder', 'tooltip', 'toolTip', 'description']);
-const staticPages = new Set(['loadingOverlay', 'provisionSplash', 'wizardHtml', 'deviceChooser', 'disconnectedPage', 'sshPrompts', 'webauthn', 'webviewPopupSecurity']);
+const staticPages = new Set(['loadingOverlay', 'provisionSplash', 'wizardHtml', 'deviceChooser', 'cablev2', 'disconnectedPage', 'sshPrompts', 'webauthn', 'webviewPopupSecurity']);
 
 function walk(node, visit, parent) {
     visit(node, parent);
@@ -37,7 +37,13 @@ function patchVisibleLiterals(source, name, translate) {
     const edits = [];
     const htmlPage = staticPages.has(name);
     const editString = node => {
-        if (node?.type !== 'Literal' || typeof node.value !== 'string') return;
+        if (!node) return;
+        if (node.type === 'ConditionalExpression') {
+            editString(node.consequent);
+            editString(node.alternate);
+            return;
+        }
+        if (node.type !== 'Literal' || typeof node.value !== 'string') return;
         const value = translate(node.value);
         if (value !== node.value) edits.push([node.start,node.end,JSON.stringify(value)]);
     };
@@ -54,7 +60,7 @@ function patchVisibleLiterals(source, name, translate) {
                 if (value !== chunk.value.raw) edits.push([chunk.start,chunk.end,value]);
             }
         }
-        if (node.type === 'ReturnStatement' && ['sshPrompts','sshErrorText','disconnectedPage'].includes(name)) editString(node.argument);
+        if (node.type === 'ReturnStatement' && ['sshPrompts','disconnectedPage'].includes(name)) editString(node.argument);
         if (node.type === 'CallExpression' && ['setToolTip','showErrorBox'].includes(node.callee.property?.name)) node.arguments.forEach(editString);
     });
     edits.sort((a,b) => b[0]-a[0]);

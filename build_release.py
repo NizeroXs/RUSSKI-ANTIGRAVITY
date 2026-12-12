@@ -135,7 +135,7 @@ def main():
     parser.add_argument('--node-x64', help='Путь к Node.js Windows x64 24.21.0')
     parser.add_argument('--node-arm64', help='Путь к Node.js Windows ARM64 24.21.0')
     args = parser.parse_args()
-    arches = ('x64', 'arm64') if args.arch == 'all' else (args.arch,)
+    arches = tuple(MANIFEST['windows'].keys()) if args.arch == 'all' else (args.arch,)
     overrides = {'x64': args.node_x64, 'arm64': args.node_arm64}
     nodes = {arch: resolve_node_exe(arch, overrides[arch]) for arch in arches}
     stage = Path(tempfile.mkdtemp(prefix='release-build-', dir=DIST)).resolve()
