@@ -324,10 +324,16 @@ $glassLoaded = $false
 $testLoaded = {
     return (($null -ne ('LiquidGlassRenderer' -as [Type])) -and
             ($null -ne ([LiquidGlassRenderer].GetMethod('LoadOrRenderConflictsTextures'))) -and
-            ($null -ne ([LiquidWaterManager].GetMethod('AnimateWindowClose'))))
+            ($null -ne ([LiquidWaterManager].GetMethod('AnimateWindowClose'))) -and
+            ($null -ne ([LiquidWaterManager].GetMethod('DisposeWorkerAsync'))))
 }
 
-if (-not [string]::IsNullOrWhiteSpace($EngineDll) -and (Test-Path -LiteralPath $EngineDll -PathType Leaf)) {
+if (& $testLoaded) {
+    $glassLoaded = $true
+    if (-not [string]::IsNullOrWhiteSpace($EngineDll) -and (Test-Path -LiteralPath $EngineDll -PathType Leaf)) {
+        $loadedDllPath = $EngineDll
+    }
+} elseif (-not [string]::IsNullOrWhiteSpace($EngineDll) -and (Test-Path -LiteralPath $EngineDll -PathType Leaf)) {
     try {
         [void][Reflection.Assembly]::LoadFrom($EngineDll)
         if (& $testLoaded) {
@@ -429,7 +435,7 @@ $statusDotColor = '#64D2FF'
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="ClearType"
         RenderOptions.EdgeMode="Unspecified"
-        FontFamily="Segoe UI">
+        FontFamily="SF Pro Display, SF Pro Text, Segoe UI Variable Display, Segoe UI Variable Text, Inter, Segoe UI">
     <Window.Resources>
         <ControlTemplate x:Key="GlassButtonTemplate" TargetType="Button">
             <Grid x:Name="BtnRoot" Background="Transparent" ClipToBounds="True">
@@ -441,10 +447,36 @@ $statusDotColor = '#64D2FF'
             </Grid>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="ImgHov" Property="Opacity" Value="1"/>
+                    <Trigger.EnterActions>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="ImgHov" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/>
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </Trigger.EnterActions>
+                    <Trigger.ExitActions>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="ImgHov" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16"/>
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </Trigger.ExitActions>
                 </Trigger>
                 <Trigger Property="IsPressed" Value="True">
-                    <Setter TargetName="ImgPress" Property="Opacity" Value="1"/>
+                    <Trigger.EnterActions>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="ImgPress" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.10"/>
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </Trigger.EnterActions>
+                    <Trigger.ExitActions>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="ImgPress" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/>
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </Trigger.ExitActions>
                 </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
                     <Setter TargetName="BtnRoot" Property="Opacity" Value="0.45"/>
@@ -570,9 +602,9 @@ $statusDotColor = '#64D2FF'
     <Grid x:Name="DragSurface" Width="$W" Height="$H" Background="Transparent" UseLayoutRounding="True" SnapsToDevicePixels="True">
         <Grid x:Name="WinGlassShell" Opacity="0" RenderTransformOrigin="0.5,0.5">
         <Image x:Name="SceneImg" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
-        <Border Margin="18" CornerRadius="30" Background="Transparent">
+        <Border Margin="18" CornerRadius="28" Background="Transparent">
             <Grid>
-                <Grid Margin="38,40,38,40">
+                <Grid Margin="38,40,38,38">
                     <!-- Header -->
                     <Grid VerticalAlignment="Top" Height="64">
                         <Grid.ColumnDefinitions>
@@ -582,9 +614,9 @@ $statusDotColor = '#64D2FF'
                         <StackPanel Grid.Column="0" VerticalAlignment="Top">
                             <TextBlock Text="Поиск прошлых установленных патчеров на Antigravity" Foreground="#FFFFFFFF" FontSize="19" FontWeight="SemiBold"/>
                             <TextBlock Text="Отметьте только точно распознанные следы старых патчей. VPN-клиенты и неизвестные настройки не затрагиваются."
-                                       Foreground="#A6DCEBFF" FontSize="11.8" Margin="0,4,12,0" TextWrapping="Wrap"/>
+                                       Foreground="#B3E2F1FF" FontSize="11.8" Margin="0,4,12,0" TextWrapping="Wrap"/>
                         </StackPanel>
-                        <Button Grid.Column="1" Width="32" Height="32" VerticalAlignment="Top" Cursor="Hand"
+                        <Button Grid.Column="1" Width="36" Height="36" VerticalAlignment="Top" Cursor="Hand"
                                 x:Name="WinCloseBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0" ToolTip="Закрыть">
                             <Path Width="10" Height="10" Stroke="#E6F2FF" StrokeThickness="1.6"
@@ -650,7 +682,7 @@ $statusDotColor = '#64D2FF'
 
                 <!-- iOS 27 Liquid Glass modal -->
                 <Grid x:Name="ResultOverlay" Visibility="Collapsed">
-                    <Border CornerRadius="30" Background="#B202050D"/>
+                    <Border CornerRadius="28" Background="#B802050D"/>
                     <Grid x:Name="ResultCardShell" Width="500" Height="290" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Image x:Name="ResultCardImg" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
                         <Button Width="32" Height="32" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,16,0" Cursor="Hand"
@@ -767,14 +799,15 @@ $script:ScanWorker = $null
 $script:ScanTimer = New-Object System.Windows.Threading.DispatcherTimer
 $script:ScanTimer.Interval = [TimeSpan]::FromMilliseconds(60)
 $script:ScanTimer.Add_Tick({
-    if ($null -eq $script:ScanWorker -or -not $script:ScanWorker.Handle.IsCompleted) { return }
-    $script:ScanTimer.Stop()
-    $sw = $script:ScanWorker
-    $script:ScanWorker = $null
-    $ScanBusyBar.Visibility = 'Collapsed'
     try {
-        $out = $sw.Ps.EndInvoke($sw.Handle)
-        $res = $out | Select-Object -Last 1
+        if ($null -eq $script:ScanWorker -or -not $script:ScanWorker.Handle.IsCompleted) { return }
+        $script:ScanTimer.Stop()
+        $sw = $script:ScanWorker
+        $script:ScanWorker = $null
+        $ScanBusyBar.Visibility = 'Collapsed'
+        try {
+            $out = $sw.Ps.EndInvoke($sw.Handle)
+            $res = $out | Select-Object -Last 1
         $items.Clear()
         $warnings.Clear()
         if ($null -ne $res) {
@@ -822,16 +855,17 @@ $script:ScanTimer.Add_Tick({
         $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#FF453A')
         $StatusText.Text = 'Ошибка проверки: ' + $_.Exception.Message
     } finally {
-        $sw.Ps.Dispose()
-        $sw.Pool.Close()
-        $sw.Pool.Dispose()
+        try { $sw.Ps.Dispose() } catch {}
+        try { $sw.Pool.Close() } catch {}
+        try { $sw.Pool.Dispose() } catch {}
     }
+    } catch {}
 })
 
 $win.Add_ContentRendered({
     if (-not $script:WinOpened) {
         $script:WinOpened = $true
-        [LiquidWaterManager]::AnimateSurfaceOpen($WinGlassShell, 0.93, 14.0, 320)
+        [LiquidWaterManager]::AnimateSurfaceOpen($WinGlassShell, 0.93, 14.0, 260)
         try {
             $pool = [RunspaceFactory]::CreateRunspacePool(1, 1)
             $pool.Open()
@@ -938,6 +972,11 @@ $WinCloseBtn.Add_Click({ [LiquidWaterManager]::AnimateWindowClose($WinGlassShell
 $CloseFootBtn.Add_Click({ [LiquidWaterManager]::AnimateWindowClose($WinGlassShell, $win) })
 $win.Add_Closing({
     if ($null -ne $script:ScanTimer) { try { $script:ScanTimer.Stop() } catch {} }
+    if ($null -ne $script:ScanWorker) {
+        $sw = $script:ScanWorker
+        $script:ScanWorker = $null
+        [LiquidWaterManager]::DisposeWorkerAsync($sw.Ps, $sw.Pool)
+    }
 })
 $win.Add_Closed({
     try {
