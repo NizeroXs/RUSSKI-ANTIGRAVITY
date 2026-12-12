@@ -2417,8 +2417,21 @@ public static class RegionPatch {
 
         $stagedAsar = $null
         if ($Russian -and $currentAsar -ne $script:AsarRussian) {
+            $repoParent = Split-Path -Path $KitRoot -Parent
             $nodeExe = Join-Path $KitRoot 'runtime\node.exe'
+            if (!(Test-Path -LiteralPath $nodeExe)) {
+                $altNode = Join-Path $repoParent 'dist\build\windows-x64\node.exe'
+                if (Test-Path -LiteralPath $altNode) { $nodeExe = $altNode }
+                else {
+                    $cmdNode = Get-Command node.exe -ErrorAction SilentlyContinue
+                    if ($cmdNode) { $nodeExe = $cmdNode.Source }
+                }
+            }
             $locSrc = Join-Path $KitRoot 'localization'
+            if (!(Test-Path -LiteralPath (Join-Path $locSrc 'localize.cjs'))) {
+                $altLoc = Join-Path $repoParent 'localization'
+                if (Test-Path -LiteralPath (Join-Path $altLoc 'localize.cjs')) { $locSrc = $altLoc }
+            }
             if (!(Test-Path -LiteralPath $nodeExe) -or !(Test-Path -LiteralPath (Join-Path $locSrc 'localize.cjs'))) {
                 throw 'Не найдены файлы русификатора. Полностью распакуйте ZIP-архив и повторите.'
             }
