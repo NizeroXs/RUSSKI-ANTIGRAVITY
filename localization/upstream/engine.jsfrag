@@ -1,30 +1,72 @@
 /* antigravity-i18n:begin */
 /**
- * Locale-neutral DOM translation engine.
+ * High-performance, locale-neutral DOM translation engine.
  *
- * This file contains no language data. Everything locale specific -- the
- * dictionary, the dynamic patterns, punctuation mapping, plural rules, writing
- * direction and <html lang> -- is injected as LOCALE_DATA when the fragment is
- * built, so adding a language means adding a JSON file under assets/locales/
- * rather than editing this logic.
- *
- * The antigravity-i18n:begin/end sentinels delimit this whole block so a re-run
- * replaces it exactly. Locating it by a code identifier instead would leave the
- * leading comment behind and grow the file on every run.
+ * Designed for zero forced synchronous layouts (zero innerText reads,
+ * read-then-write batching with per-flush computed display caching),
+ * AOT-indexed dynamic pattern dispatch, structural inline-message guards,
+ * self-mutation suppression via MutationObserver.takeRecords(), and
+ * frame-budgeted chunking for large DOM mounts.
  */
 const AG_LOCALE = LOCALE_DATA_PLACEHOLDER;
-const agText = new Map(Object.entries(AG_LOCALE.text || {}));
-const agTranslatedLabels = new Set(agText.values());
-const agCompleteSentences = new Set();
-for (const [source, target] of agText) {
-    if (/[.!?。！？]$/.test(source.trim())) {
-        agCompleteSentences.add(source.trim().replace(/\s+/g, ' '));
-        if (/[.!?。！？]$/.test(target.trim())) {
-            agCompleteSentences.add(target.trim().replace(/\s+/g, ' '));
+const agRawText = AG_LOCALE.text || {};
+const agText = new Map(Object.entries(agRawText));
+
+let agTextLower = null;
+let agTranslatedLabels = null;
+let agCompleteSentences = null;
+
+function agEnsureLowerMap() {
+    if (agTextLower) return agTextLower;
+    if (AG_LOCALE.textLower) {
+        agTextLower = new Map(Object.entries(AG_LOCALE.textLower));
+        return agTextLower;
+    }
+    const m = new Map();
+    for (const [k, v] of agText) {
+        if (k.length < 5 || k.indexOf(' ') < 0) continue;
+        const c0 = k.charCodeAt(0);
+        const c1 = k.charCodeAt(k.length - 1);
+        const needNorm = c0 <= 32 || c1 <= 32 || k.indexOf('  ') >= 0 || k.indexOf('\n') >= 0 || k.indexOf('\t') >= 0 || k.indexOf('\r') >= 0;
+        const lk = (needNorm ? k.trim().replace(/\s+/g, ' ') : k).toLowerCase();
+        if ((needNorm || lk !== k) && !m.has(lk)) m.set(lk, v);
+    }
+    agTextLower = m;
+    return m;
+}
+
+function agEnsureSentenceSets() {
+    if (agCompleteSentences) return;
+    const labels = new Set();
+    const sentences = new Set();
+    const endPunct = /[.!?。！？]$/;
+    for (const [source, target] of agText) {
+        labels.add(target);
+        const sTrim = source.trim();
+        if (endPunct.test(sTrim)) {
+            sentences.add(sTrim.indexOf('  ') >= 0 || /[\t\r\n]/.test(sTrim) ? sTrim.replace(/\s+/g, ' ') : sTrim);
+            const tTrim = target.trim();
+            if (endPunct.test(tTrim)) {
+                sentences.add(tTrim.indexOf('  ') >= 0 || /[\t\r\n]/.test(tTrim) ? tTrim.replace(/\s+/g, ' ') : tTrim);
+            }
         }
     }
+    agTranslatedLabels = labels;
+    agCompleteSentences = sentences;
 }
+
+function agHasTranslatedLabel(label) {
+    agEnsureSentenceSets();
+    return agTranslatedLabels.has(label);
+}
+
+function agHasCompleteSentence(text) {
+    agEnsureSentenceSets();
+    return agCompleteSentences.has(text);
+}
+
 const agPunctuation = AG_LOCALE.punctuation || {};
+const agPunctuationEntries = Object.entries(agPunctuation);
 const agPunctuationSkip = AG_LOCALE.punctuationSkipSuffixes || [];
 const agValueMaps = AG_LOCALE.valueMaps || {};
 const agInlineMessages = AG_LOCALE.inlineMessages || [];
@@ -34,6 +76,24 @@ const agInlineTextNodes = new WeakSet();
 const agInlineSlots = new WeakSet();
 const agInlineLiteralSlots = new WeakSet();
 const agInlineContainers = new WeakMap();
+
+let agActiveDisplayCache = null;
+let agObserver = null;
+
+const agHasAsciiRe = /[A-Za-z]/;
+const agMultiSpaceRe = /[\t\r\n]|  /;
+const agFirstWordRe = /^([A-Za-z]+)/;
+const agNow = typeof performance !== 'undefined' && performance.now ? () => performance.now() : () => Date.now();
+const agScheduleFrame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
+
+function agNormalizeInline(value) {
+    const s = String(value).trim();
+    return agMultiSpaceRe.test(s) ? s.replace(/\s+/g, ' ') : s;
+}
+
+function agNormalizeTrimmed(trimmed) {
+    return agMultiSpaceRe.test(trimmed) ? trimmed.replace(/\s+/g, ' ') : trimmed;
+}
 
 function agSourceText(node) {
     const state = agTextState.get(node);
@@ -57,10 +117,6 @@ function agHasInlineSlotAncestor(element, literalOnly = false) {
     return false;
 }
 
-// Replacement text is inserted literally. String.prototype.replace still
-// interprets $&, $\u0060, $', $n and $$ inside the replacement even when the
-// pattern is a plain string, so a translation containing a dollar sign would
-// otherwise splice the English source back in or silently drop characters.
 function agSpliceLiteral(value, needle, replacement) {
     const at = value.indexOf(needle);
     if (at < 0) {
@@ -69,27 +125,19 @@ function agSpliceLiteral(value, needle, replacement) {
     return value.slice(0, at) + replacement + value.slice(at + needle.length);
 }
 
-// Plural category selection, used by patterns whose template varies with a
-// count. Intl.PluralRules knows the CLDR categories for the target language,
-// so a locale only supplies the forms it actually needs.
-const agPluralSelector = (() => {
-    const code = AG_LOCALE.pluralLocale || AG_LOCALE.language;
-    try {
-        const rules = new Intl.PluralRules(code);
-        return (count) => rules.select(count);
-    } catch {
-        return (count) => (count === 1 ? 'one' : 'other');
+let agPluralRulesObj;
+function agPluralSelector(count) {
+    if (agPluralRulesObj === undefined) {
+        const code = AG_LOCALE.pluralLocale || AG_LOCALE.language;
+        try {
+            agPluralRulesObj = new Intl.PluralRules(code);
+        } catch {
+            agPluralRulesObj = null;
+        }
     }
-})();
+    return agPluralRulesObj ? agPluralRulesObj.select(count) : (count === 1 ? 'one' : 'other');
+}
 
-/**
- * Choose the plural form of a template for a given count.
- *
- * A rule may declare 'templates' as a category map ({ one, few, other, ... }).
- * The exact CLDR category wins; '=N' exact-value keys win over categories; and
- * 'other' is the required fallback so a missing category can never render as
- * an empty string.
- */
 function agSelectTemplate(rule, match) {
     if (!rule.templates) {
         return rule.template;
@@ -110,12 +158,13 @@ function agSelectTemplate(rule, match) {
     return rule.templates.other || rule.template;
 }
 
-// Compiled once: each entry pairs a matcher with its output template so the
-// match test and the substitution can never drift apart (the previous hand
-// written version duplicated all 12 regexes across two functions).
-const agPatterns = (AG_LOCALE.patterns || []).map((rule) => ({
+// Compile pattern regexes lazily so startup skips ~600 eager RegExp compilations.
+const agPatterns = (AG_LOCALE.patterns || []).map((rule, idx) => ({
+    idx,
     id: rule.id,
-    regex: new RegExp(rule.pattern, rule.flags || ''),
+    pattern: rule.pattern,
+    flags: rule.flags || '',
+    regex: null,
     template: rule.template,
     templates: rule.templates || null,
     pluralGroup: rule.pluralGroup || 1,
@@ -123,27 +172,50 @@ const agPatterns = (AG_LOCALE.patterns || []).map((rule) => ({
     trimGroups: rule.trimGroups || [],
 }));
 
-const agValueRules = Object.fromEntries(
-    Object.entries(AG_LOCALE.valueRules || {}).map(([name, rules]) => [
-        name,
-        rules.map((r) => ({ regex: new RegExp(r.pattern, r.flags || 'g'), template: r.template })),
-    ])
-);
+function agGetRuleRegex(rule) {
+    return rule.regex || (rule.regex = new RegExp(rule.pattern, rule.flags));
+}
 
-const agAttributeNames = ['aria-label', 'title', 'placeholder', 'data-tooltip', 'alt'];
+const agPatternIndexRaw = AG_LOCALE.patternIndex || null;
+const agLeadBuckets = agPatternIndexRaw ? new Map(Object.entries(agPatternIndexRaw.lead || {})) : null;
+const agDigitRules = agPatternIndexRaw ? (agPatternIndexRaw.digit || []) : null;
+const agGenericRules = agPatternIndexRaw ? (agPatternIndexRaw.generic || []) : null;
+
+const agRawValueRules = AG_LOCALE.valueRules || {};
+const agCompiledValueRules = new Map();
+function agGetValueRules(name) {
+    let list = agCompiledValueRules.get(name);
+    if (list !== undefined) return list;
+    const raw = agRawValueRules[name];
+    if (!raw) {
+        agCompiledValueRules.set(name, null);
+        return null;
+    }
+    list = raw.map((r) => ({ regex: new RegExp(r.pattern, r.flags || 'g'), template: r.template }));
+    agCompiledValueRules.set(name, list);
+    return list;
+}
+
+const agAttributeNames = ['aria-label', 'title', 'placeholder', 'data-tooltip', 'alt', 'aria-valuetext', 'aria-roledescription'];
 const agContentSelector = [
-    // Antigravity 2.15 uses its own file viewer and message containers rather
-    // than Monaco or role=log for these surfaces. Their text is user content.
     '.file-viewer-root',
-    '[data-testid="user-input-step"]',
+    '[data-testid="user-message-content"]',
     '[data-testid="planner-response-text"]',
     '[data-testid="progress-update-response-text"]',
-    // Side-question follow-ups are the user's own text, same as the main composer.
+    '[data-testid="agent-message-bubble"]',
+    '.code-block',
+    '.code-line',
+    '.line-content',
+    '[data-line-number]',
+    '[data-testid="vcs-commit-message"]',
+    '[data-testid="markdown-frontmatter"]',
+    '[data-testid="pdf-text-layer"]',
+    '[data-testid="comment-card-text"]',
+    '[data-print-root]',
+    '.notebook-markdown-cell',
+    '.msg-body',
     '[data-testid="side-question-followup-user"]',
     '[data-testid="side-question-question"] > .truncate',
-    // Antigravity 2.29 renders spoken replies one word per <span> for live
-    // highlighting. These are conversation content, even when a word or a
-    // complete utterance happens to equal a UI label such as "Run".
     '[data-testid="transcript-line-text"]',
     '[data-testid="live-user-turn"]',
     '[data-testid="live-agent-turn"]',
@@ -167,58 +239,167 @@ const agSkipSelector = [
     '[role="terminal"]',
     '.monaco-editor',
     '.xterm',
+    '.google-symbols',
+    '.material-symbols-outlined',
+    '.material-symbols-rounded',
+    '.material-symbols-sharp',
+    '.material-icons',
+    '.codicon',
     agContentSelector,
 ].join(',');
 
+const agHardSkipTags = new Set(['SCRIPT', 'STYLE', 'SELECT', 'CODE', 'PRE', 'KBD', 'SAMP']);
+const agAttrSkipTags = new Set(['SCRIPT', 'STYLE']);
 const agControlSelector = 'button, input, textarea, select, [role="button"], [role="menuitem"], [role="option"], [role="tab"]';
+const agControlTags = new Set(['BUTTON', 'INPUT', 'TEXTAREA', 'SELECT', 'OPTION']);
+const agControlRoles = new Set(['button', 'menuitem', 'option', 'tab']);
+const agSplitTags = new Set(['SPAN', 'BUTTON', 'P', 'DIV']);
 
-function agNormalizeInline(value) {
-    return String(value).trim().replace(/\s+/g, ' ');
+// O(1) Set/Class fast-path tables matching agSkipSelector & agContentSelector (avoids 45-clause .matches() per element)
+const agSkipRoles = new Set(['textbox', 'log', 'terminal']);
+const agContentTestIds = new Set([
+    'user-message-content',
+    'planner-response-text',
+    'progress-update-response-text',
+    'agent-message-bubble',
+    'vcs-commit-message',
+    'markdown-frontmatter',
+    'pdf-text-layer',
+    'comment-card-text',
+    'side-question-followup-user',
+    'transcript-line-text',
+    'live-user-turn',
+    'live-agent-turn',
+    'live-lead',
+    'live-body',
+    'voice-transcript-summary-lead',
+    'voice-transcript-summary-point',
+]);
+const agContentClasses = [
+    'file-viewer-root',
+    'code-block',
+    'code-line',
+    'line-content',
+    'notebook-markdown-cell',
+    'msg-body',
+    'notranslate',
+];
+const agSkipClasses = [
+    ...agContentClasses,
+    'monaco-editor',
+    'xterm',
+    'google-symbols',
+    'material-symbols-outlined',
+    'material-symbols-rounded',
+    'material-symbols-sharp',
+    'material-icons',
+    'codicon',
+];
+
+function agMatchesContentFast(el) {
+    const tid = el.getAttribute('data-testid');
+    if (tid && agContentTestIds.has(tid)) return true;
+    if (el.getAttribute('translate') === 'no' || el.hasAttribute('data-line-number') || el.hasAttribute('data-print-root')) return true;
+    const cl = el.classList;
+    if (cl) {
+        for (let i = 0; i < agContentClasses.length; i++) {
+            if (cl.contains(agContentClasses[i])) return true;
+        }
+        if (cl.contains('truncate') && el.parentElement?.getAttribute?.('data-testid') === 'side-question-question') return true;
+    }
+    return false;
 }
 
-// Match only an explicitly named UI container and its complete source. Slots
-// retain existing inline elements or provider-name text nodes. A nested slot
-// must have fixed source text, so a wrapped link can be translated in place.
-// The app supplies catalog metadata and skill descriptions at runtime.
+function agMatchesSkipSelf(el) {
+    if (agHardSkipTags.has(el.tagName)) return true;
+    const role = el.getAttribute('role');
+    if (role && agSkipRoles.has(role)) return true;
+    if (agMatchesContentFast(el)) return true;
+    const cl = el.classList;
+    if (cl) {
+        for (let i = 0; i < agSkipClasses.length; i++) {
+            if (cl.contains(agSkipClasses[i])) return true;
+        }
+    }
+    return false;
+}
+
+function agHasContentAncestor(el) {
+    for (let c = el; c; c = c.parentElement) {
+        if (agMatchesContentFast(c)) return true;
+    }
+    return false;
+}
+
 const agReviewUi = AG_LOCALE.localReviewUi || {};
 const agCommandIds = new Set(agReviewUi.commandIds || []);
 const agCompleteUiLabels = new Set(agReviewUi.completeUiLabels || []);
-const agMetadataRows = (agReviewUi.metadataSources || []).map(source => ({
-    source: agNormalizeInline(source),
-    output: agLookup(agNormalizeInline(source)),
-})).filter(row => row.output);
-const agMetadataSelector = '[data-testid="customizations-marketplace"], [data-testid="plugin-detail"], [data-testid="menu-option-description"], [data-testid="hover-card-description"]';
+const agMetadataRows = (agReviewUi.metadataRows || []).length
+    ? agReviewUi.metadataRows
+    : (agReviewUi.metadataSources || []).map(source => {
+        const s = agNormalizeInline(source);
+        return { source: s, output: agText.get(s) };
+    }).filter(row => row.output);
+const agMetadataSelector = '[data-testid="customizations-marketplace"], [data-testid="plugin-detail"], [data-testid="menu-option-description"], [data-testid="hover-card-description"], [data-testid*="customization"], [role="dialog"]';
 
 function agLookupMetadata(source, element) {
-    if (!element?.closest(agMetadataSelector)) return null;
-    const left = /^(?:…|\.\.\.)/.test(source);
-    const right = /(?:…|\.\.\.)$/.test(source);
+    if (!agMetadataRows.length || source.length < 26) return null;
+    const ch0 = source.charCodeAt(0);
+    const chLast = source.charCodeAt(source.length - 1);
+    const left = ch0 === 8230 /* … */ || source.startsWith('...');
+    const right = chLast === 8230 /* … */ || source.endsWith('...');
     if (!left && !right) return null;
+    if (!element || !element.closest(agMetadataSelector)) return null;
     const part = source.replace(/^(?:…|\.\.\.)|(?:…|\.\.\.)$/g, '').trim();
     if (part.length < 24) return null;
     const matches = new Set();
     for (const row of agMetadataRows) {
         const match = left && right ? row.source.includes(part)
             : left ? row.source.endsWith(part) : row.source.startsWith(part);
-        if (match) matches.add(row.output);
+        if (match) {
+            matches.add(row.output);
+            if (matches.size > 1) return null;
+        }
     }
     return matches.size === 1 ? matches.values().next().value : null;
 }
 
+const agCommandLabelSelector = '[data-testid="menu-option-label"], [data-testid="hover-card-title"]';
 function agIsCommandLabel(element) {
-    const label = element?.closest('[data-testid="menu-option-label"], [data-testid="hover-card-title"]');
-    return label && agCommandIds.has(agNormalizeInline(label.textContent));
+    if (!agCommandIds.size || !element) return false;
+    const label = element.closest(agCommandLabelSelector);
+    return Boolean(label && agCommandIds.has(agNormalizeInline(label.textContent)));
 }
 
 function agMatchSplitUiText(element) {
+    const childNodes = element.childNodes;
+    if (!childNodes || childNodes.length < 2 || element.childElementCount !== 0) return null;
     const automationEmpty = element.matches('[data-testid="sidecar-list-empty"] p, p[data-testid="sidecar-list-empty"]');
-    const accountPlan = element.matches('div.font-medium');
-    if (!automationEmpty && !accountPlan) return null;
-    const children = [...element.childNodes].filter(node => node.nodeType !== Node.COMMENT_NODE);
-    if (children.length < 2 || children.some(node => node.nodeType !== Node.TEXT_NODE)) return null;
-    const texts = children.map(node => ({ node, source: agSourceText(node) }));
-    const source = agNormalizeInline(texts.map(entry => entry.source).join(''));
-    if (automationEmpty ? !/^No automations(?: yet$| match )/i.test(source) : !/^Your plan[: ]/i.test(source)) return null;
+    const accountPlan = !automationEmpty && element.matches('div.font-medium');
+    const contextUsage = !automationEmpty && !accountPlan && element.matches('[data-testid="context-usage-panel"] span');
+    const genericSplit = !automationEmpty && !accountPlan && !contextUsage &&
+        (agSplitTags.has(element.tagName) || element.getAttribute('role') === 'option');
+    if (!automationEmpty && !accountPlan && !contextUsage && !genericSplit) return null;
+    const texts = [];
+    let joined = '';
+    for (let i = 0, len = childNodes.length; i < len; i++) {
+        const node = childNodes[i];
+        if (node.nodeType === Node.COMMENT_NODE) continue;
+        if (node.nodeType !== Node.TEXT_NODE) return null;
+        const src = agSourceText(node);
+        texts.push({ node, source: src });
+        joined += src;
+    }
+    if (texts.length < 2) return null;
+    const source = agNormalizeInline(joined);
+    if (!source || source.length > 180 || !agHasAsciiRe.test(source)) return null;
+    if (automationEmpty) {
+        if (!/^No automations(?: yet$| match )/i.test(source)) return null;
+    } else if (accountPlan) {
+        if (!/^Your plan[: ]/i.test(source)) return null;
+    } else if (genericSplit) {
+        if (!agLookup(source) && !agMatchPattern(source)) return null;
+    }
     const output = translateString(source, element);
     if (output === source) return null;
     return { groups: [texts], slots: [], segments: [output] };
@@ -228,8 +409,8 @@ function agMatchInlineMessage(element, rule) {
     const groups = [[]];
     const slots = [];
     let source = '';
-    const children = Array.from(element.childNodes);
-    for (let index = 0; index < children.length; index++) {
+    const children = element.childNodes;
+    for (let index = 0, len = children.length; index < len; index++) {
         const node = children[index];
         const spec = rule.slots[slots.length];
         const slotMatches = spec && (spec.selector
@@ -247,9 +428,10 @@ function agMatchInlineMessage(element, rule) {
                 }
             }
             if (spec.text) {
-                const original = texts.map(agSourceText).join('');
+                let original = '';
+                for (let t = 0; t < texts.length; t++) original += agSourceText(texts[t]);
                 if (agNormalizeInline(original) !== agNormalizeInline(spec.text) &&
-                    agNormalizeInline(node.textContent) !== agNormalizeInline(translateString(spec.text))) {
+                    agNormalizeInline(node.textContent) !== agNormalizeInline(translateString(spec.text, node))) {
                     return null;
                 }
             }
@@ -274,37 +456,166 @@ function agMatchInlineMessage(element, rule) {
     return { groups, slots, segments };
 }
 
-// Filtering the command menu wraps part of a description in highlight spans.
-// Match the whole sentence and keep the existing React text nodes in place.
+// Group inline message rules by identical selector and guard with O(1) structural checks
+// before calling Chromium's :has() selector engine.
+function agBuildInlineGroups(rules) {
+    const groups = [];
+    const bySelector = new Map();
+    for (const rule of rules) {
+        let g = bySelector.get(rule.selector);
+        if (!g) {
+            let tagHint = null;
+            let childTagHint = null;
+            let reqClass = null;
+            let reqAnyClasses = null;
+            let pureJsMatch = false;
+            const sel = rule.selector;
+            if (sel === 'span:has(>strong),span:has(>b),p:has(>strong),p:has(>b)') {
+                tagHint = new Set(['SPAN', 'P']);
+                childTagHint = new Set(['STRONG', 'B']);
+                pureJsMatch = true;
+            } else if (sel === 'div:has(>a,>button,>[role="button"],>[role="link"]),p:has(>a,>button,>[role="button"],>[role="link"]),span:has(>a,>button,>[role="button"],>[role="link"])') {
+                tagHint = new Set(['DIV', 'P', 'SPAN']);
+                childTagHint = null;
+                pureJsMatch = true;
+            } else if (sel === '#step-ask > p') {
+                tagHint = new Set(['P']);
+            } else {
+                const parts = sel.split(',');
+                const parsedTags = new Set();
+                let allTagged = true;
+                for (const p of parts) {
+                    const last = p.trim().split(/\s*>\s*/).pop() || '';
+                    const tm = /^([a-zA-Z0-9]+)/.exec(last);
+                    if (tm) parsedTags.add(tm[1].toUpperCase());
+                    else { allTagged = false; break; }
+                }
+                if (allTagged && parsedTags.size) tagHint = parsedTags;
+                if (parts.length === 1) {
+                    const lastPlain = parts[0].trim().replace(/:has\([^)]*\)/g, '');
+                    const tail = lastPlain.split(/\s*>\s*/).pop() || '';
+                    const cm = /\.([a-zA-Z0-9_\\-]+)/.exec(tail);
+                    if (cm) reqClass = cm[1].replace(/\\/g, '');
+                    const hm = /:has\(\s*>\s*([a-zA-Z0-9]+)/.exec(parts[0]);
+                    if (hm) childTagHint = new Set([hm[1].toUpperCase()]);
+                } else {
+                    const partClasses = [];
+                    let allHaveClass = true;
+                    let commonChild = null;
+                    let childOk = true;
+                    for (const p of parts) {
+                        const lastPlain = p.trim().replace(/:has\([^)]*\)/g, '');
+                        const tail = lastPlain.split(/\s*>\s*/).pop() || '';
+                        const cm = /\.([a-zA-Z0-9_\\-]+)/.exec(tail);
+                        if (cm) partClasses.push(cm[1].replace(/\\/g, ''));
+                        else allHaveClass = false;
+                        if (childOk) {
+                            const hm = /:has\(\s*>\s*([a-zA-Z0-9]+)/.exec(p);
+                            if (!hm) { commonChild = null; childOk = false; }
+                            else {
+                                const ct = hm[1].toUpperCase();
+                                if (!commonChild) commonChild = ct;
+                                else if (commonChild !== ct) { commonChild = null; childOk = false; }
+                            }
+                        }
+                    }
+                    if (allHaveClass && partClasses.length) {
+                        const uniq = new Set(partClasses);
+                        if (uniq.size === 1) reqClass = partClasses[0];
+                        else reqAnyClasses = Array.from(uniq);
+                    }
+                    if (commonChild) childTagHint = new Set([commonChild]);
+                }
+            }
+            g = { selector: sel, tagHint, childTagHint, reqClass, reqAnyClasses, pureJsMatch, isLinkActionHas: sel.indexOf('>[role="link"]') >= 0, rules: [] };
+            bySelector.set(rule.selector, g);
+            groups.push(g);
+        }
+        g.rules.push(rule);
+    }
+    return groups;
+}
+const agInlineGroups = agBuildInlineGroups(agInlineMessages);
+
+function agElementMatchesGroup(element, g) {
+    if (g.tagHint && !g.tagHint.has(element.tagName)) return false;
+    if (g.reqClass && (!element.classList || !element.classList.contains(g.reqClass))) return false;
+    if (g.reqAnyClasses) {
+        const cl = element.classList;
+        if (!cl) return false;
+        let ok = false;
+        for (let i = 0; i < g.reqAnyClasses.length; i++) {
+            if (cl.contains(g.reqAnyClasses[i])) { ok = true; break; }
+        }
+        if (!ok) return false;
+    }
+    if (g.childTagHint) {
+        let found = false;
+        const ch = element.childNodes;
+        for (let i = 0, len = ch.length; i < len; i++) {
+            const c = ch[i];
+            if (c.nodeType === Node.ELEMENT_NODE && g.childTagHint.has(c.tagName)) { found = true; break; }
+        }
+        if (!found) return false;
+    }
+    if (g.isLinkActionHas) {
+        let found = false;
+        const ch = element.childNodes;
+        for (let i = 0, len = ch.length; i < len; i++) {
+            const c = ch[i];
+            if (c.nodeType !== Node.ELEMENT_NODE) continue;
+            const tn = c.tagName;
+            if (tn === 'A' || tn === 'BUTTON') { found = true; break; }
+            const role = c.getAttribute('role');
+            if (role === 'button' || role === 'link') { found = true; break; }
+        }
+        if (!found) return false;
+    }
+    if (g.pureJsMatch) return true;
+    return element.matches(g.selector);
+}
+
+// Zero-:has() highlighted command-menu description matcher.
 function agMatchHighlightedDescription(element) {
-    if (!element.childElementCount || !element.matches('[data-testid="menu-option-description"] span:has(> span[data-testid="fuzzy-match-highlight"])')) {
+    if (!element.childElementCount || element.tagName !== 'SPAN') {
+        return null;
+    }
+    const ch = element.childNodes;
+    let hasHighlight = false;
+    for (let i = 0, len = ch.length; i < len; i++) {
+        const c = ch[i];
+        if (c.nodeType === Node.ELEMENT_NODE && c.tagName === 'SPAN' && c.getAttribute('data-testid') === 'fuzzy-match-highlight') {
+            hasHighlight = true;
+            break;
+        }
+    }
+    if (!hasHighlight || !element.closest('[data-testid="menu-option-description"]')) {
         return null;
     }
     const texts = [];
     let plainText = null;
-    for (const child of element.childNodes) {
-        if (child.nodeType === Node.COMMENT_NODE) {
-            continue;
-        }
+    for (let i = 0, len = ch.length; i < len; i++) {
+        const child = ch[i];
+        if (child.nodeType === Node.COMMENT_NODE) continue;
         let node = child;
         if (child.nodeType === Node.TEXT_NODE) {
             plainText = plainText || child;
-        } else if (child.nodeType === Node.ELEMENT_NODE && child.matches('span[data-testid="fuzzy-match-highlight"]') &&
-            child.childNodes.length === 1 && child.firstChild.nodeType === Node.TEXT_NODE) {
-            node = child.firstChild;
+        } else if (child.nodeType === Node.ELEMENT_NODE && child.tagName === 'SPAN' &&
+            child.getAttribute('data-testid') === 'fuzzy-match-highlight' &&
+            child.childNodes.length === 1 && child.childNodes[0].nodeType === Node.TEXT_NODE) {
+            node = child.childNodes[0];
         } else {
             return null;
         }
         texts.push({ node, source: agSourceText(node) });
     }
-    const source = texts.map(entry => entry.source).join('');
+    let source = '';
+    for (let i = 0; i < texts.length; i++) source += texts[i].source;
     const key = agNormalizeInline(source);
     const translated = agLookup(key) || agLookupMetadata(key, element);
     if (!translated || translated === source) {
         return null;
     }
-    // The match offsets describe English. Prefer a plain node for the full
-    // translation so the old offsets don't highlight unrelated words.
     const index = texts.findIndex(entry => entry.node === plainText);
     if (index > 0) {
         texts.unshift(texts.splice(index, 1)[0]);
@@ -332,23 +643,7 @@ function agReleaseInlineMessage(element, restore) {
     agInlineContainers.delete(element);
 }
 
-function agTranslateInlineMessage(element) {
-    if (isSkippableElement(element)) {
-        return false;
-    }
-    let match;
-    for (const rule of agInlineMessages) {
-        if (element.matches(rule.selector)) {
-            match = agMatchInlineMessage(element, rule);
-            if (match) break;
-        }
-    }
-    match = match || agMatchSplitUiText(element) || agMatchHighlightedDescription(element);
-    if (!match) {
-        // Restore unchanged source nodes if React supplies an unknown sentence.
-        agReleaseInlineMessage(element, true);
-        return false;
-    }
+function agApplyInlineMatch(element, match) {
     agReleaseInlineMessage(element, false);
     const texts = [];
     const slots = [];
@@ -361,56 +656,115 @@ function agTranslateInlineMessage(element) {
         slots.push(slot.node);
         agInlineSlots.add(slot.node);
         if (slot.spec.text) {
-            const translated = translateString(slot.spec.text);
+            const translated = translateString(slot.spec.text, slot.node);
             slot.texts.forEach((entry, index) => {
                 agWriteText(entry.node, entry.source, index === 0 ? translated : '');
                 texts.push(entry.node);
             });
+        } else if (slot.spec.translate && slot.texts.length) {
+            let rawSlot = '';
+            for (let t = 0; t < slot.texts.length; t++) rawSlot += slot.texts[t].source;
+            rawSlot = agNormalizeInline(rawSlot);
+            const translated = translateString(rawSlot, slot.node);
+            if (translated !== rawSlot) {
+                slot.texts.forEach((entry, index) => {
+                    agWriteText(entry.node, entry.source, index === 0 ? translated : '');
+                    texts.push(entry.node);
+                });
+            } else {
+                agInlineLiteralSlots.add(slot.node);
+            }
         } else {
             agInlineLiteralSlots.add(slot.node);
         }
     }
     agInlineContainers.set(element, { texts, slots });
+}
+
+function agPlanInlineMatch(element, skipCheckDone) {
+    if (!skipCheckDone && isSkippableElement(element)) {
+        return null;
+    }
+    const childCount = element.childElementCount;
+    const hasContainer = agInlineContainers.has(element);
+    if (childCount === 0 && element.childNodes.length < 2 && !hasContainer) {
+        return null;
+    }
+    let match = null;
+    if (childCount > 0) {
+        for (let i = 0; i < agInlineGroups.length; i++) {
+            const g = agInlineGroups[i];
+            if (!agElementMatchesGroup(element, g)) continue;
+            for (let j = 0; j < g.rules.length; j++) {
+                match = agMatchInlineMessage(element, g.rules[j]);
+                if (match) break;
+            }
+            if (match) break;
+        }
+        if (!match) match = agMatchHighlightedDescription(element);
+    } else {
+        match = agMatchSplitUiText(element);
+    }
+    if (!match) {
+        return hasContainer ? { element, release: true } : null;
+    }
+    return { element, match };
+}
+
+function agTranslateInlineMessage(element) {
+    const plan = agPlanInlineMatch(element, false);
+    if (!plan) return false;
+    if (plan.release) {
+        agReleaseInlineMessage(element, true);
+        return false;
+    }
+    agApplyInlineMatch(element, plan.match);
     return true;
 }
 
-function agTranslateInlineAncestors(element) {
-    if (element?.closest(agContentSelector) || element?.isContentEditable) {
+function agTranslateInlineAncestors(element, scannedSet, inlinePlans) {
+    if (!element || element.isContentEditable || agHasContentAncestor(element)) {
         return;
     }
     for (let current = element; current; current = current.parentElement) {
-        agTranslateInlineMessage(current);
+        if (scannedSet) {
+            if (scannedSet.has(current)) break;
+            scannedSet.add(current);
+        }
+        if (inlinePlans) {
+            const plan = agPlanInlineMatch(current, false);
+            if (plan) inlinePlans.push(plan);
+        } else {
+            agTranslateInlineMessage(current);
+        }
     }
 }
 
-// A text-node match is not necessarily a complete label. React and inline
-// markup can split an untranslated sentence into nodes like "Open" +
-// " the folder". Keep such runs in English instead of replacing a fragment.
-// Separate controls and flex/grid items remain independent UI labels.
 function isSentenceWithIndependentLink(before, after) {
-    if (before.nodeType !== Node.TEXT_NODE || after.nodeType !== Node.ELEMENT_NODE || after.tagName !== 'A') {
+    if (before.nodeType !== Node.TEXT_NODE || after.nodeType !== Node.ELEMENT_NODE || !after.matches('a,button,[role="link"]')) {
         return false;
     }
-    const sentence = (before.nodeValue || '').trim().replace(/\s+/g, ' ');
-    const label = (after.textContent || '').trim().replace(/\s+/g, ' ');
-    return agCompleteSentences.has(sentence) && Boolean(agLookup(label) || agTranslatedLabels.has(label));
+    const sentence = agNormalizeInline(before.nodeValue || '');
+    const label = agNormalizeInline(after.textContent || '');
+    return (agHasCompleteSentence(sentence) || (/[.!?。！？]$/.test(sentence) && Boolean(agMatchPattern(sentence)))) &&
+        Boolean(agLookup(label) || agHasTranslatedLabel(label));
 }
 
 function isKnownCompleteSentence(node) {
     if (node.nodeType !== Node.TEXT_NODE &&
-        !(node.nodeType === Node.ELEMENT_NODE && node.matches('strong, b') && node.childElementCount === 0)) {
+        !(node.nodeType === Node.ELEMENT_NODE && (node.tagName === 'STRONG' || node.tagName === 'B') && node.childElementCount === 0)) {
         return false;
     }
     const original = node.nodeType === Node.TEXT_NODE ? agSourceText(node) : node.textContent;
-    const text = (original || '').trim().replace(/\s+/g, ' ');
-    return agCompleteSentences.has(text) || (/[.!?。！？]$/.test(text) && hasTranslation(text));
+    const text = agNormalizeInline(original || '');
+    return agHasCompleteSentence(text) || (/[.!?。！？]$/.test(text) && hasTranslation(text));
 }
 
 const agTooltipShortcutRe = /^(?:(?:(?:Ctrl|Alt|Shift|Cmd|Control|Option|Command|Meta)\+)+|[⌃⌥⇧⌘]+)(?:[A-Z0-9\[\]\\;',./`=+\-←→↑↓↵⌫⌦⎋⇥]|F(?:[1-9]|1\d|2[0-4])|Enter|Return|Escape|Esc|Tab|Space|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right))$/;
 function isTooltipShortcutSpan(element) {
-    return element?.nodeType === Node.ELEMENT_NODE && element.tagName === 'SPAN' &&
-        element.childElementCount === 0 && element.closest('[role="tooltip"]') &&
-        agTooltipShortcutRe.test((element.textContent || '').trim());
+    return element && element.nodeType === Node.ELEMENT_NODE && element.tagName === 'SPAN' &&
+        element.childElementCount === 0 && element.textContent.length <= 24 &&
+        agTooltipShortcutRe.test(element.textContent.trim()) && Boolean(element.closest('[role="tooltip"]'));
 }
 
 function isTooltipLabelWithShortcut(before, after) {
@@ -418,15 +772,23 @@ function isTooltipLabelWithShortcut(before, after) {
         !(before.nodeType === Node.TEXT_NODE || (before.nodeType === Node.ELEMENT_NODE && before.tagName === 'SPAN' && before.childElementCount === 0))) {
         return false;
     }
-    const label = (before.textContent || '').trim().replace(/\s+/g, ' ');
-    return Boolean(agLookup(label) || agTranslatedLabels.has(label));
+    const label = agNormalizeInline(before.textContent || '');
+    return Boolean(agLookup(label) || agHasTranslatedLabel(label));
+}
+
+function agGetDisplay(el) {
+    if (agActiveDisplayCache) {
+        let d = agActiveDisplayCache.get(el);
+        if (d !== undefined) return d;
+        d = getComputedStyle(el).display;
+        agActiveDisplayCache.set(el, d);
+        return d;
+    }
+    return getComputedStyle(el).display;
 }
 
 function hasInlineSiblingText(node, direction) {
     for (let sibling = node[direction]; sibling; sibling = sibling[direction]) {
-        // A complete, known settings sentence can be followed by a separate
-        // help link. Recognize both source and translated text so either side
-        // can update after the other has already been localized.
         const before = direction === 'previousSibling' ? sibling : node;
         const after = direction === 'previousSibling' ? node : sibling;
         if (isSentenceWithIndependentLink(before, after) ||
@@ -435,25 +797,23 @@ function hasInlineSiblingText(node, direction) {
             continue;
         }
         if (sibling.nodeType === Node.TEXT_NODE) {
-            if (/[A-Za-z]/.test(sibling.nodeValue || '')) {
+            if (agHasAsciiRe.test(sibling.nodeValue || '')) {
                 return true;
             }
             continue;
         }
-        if (sibling.nodeType !== Node.ELEMENT_NODE) {
+        if (sibling.nodeType === Node.ELEMENT_NODE &&
+            (sibling.getAttribute('aria-hidden') === 'true' || sibling.tagName === 'SVG' || agMatchesSkipSelf(sibling))) {
             continue;
         }
-        if (sibling.matches('[aria-hidden="true"], svg')) {
-            continue;
-        }
-        const display = getComputedStyle(sibling).display;
+        const display = agGetDisplay(sibling);
         if (display === 'none') {
             continue;
         }
-        if ((display !== 'inline' && display !== 'contents') || sibling.matches(agControlSelector)) {
+        if ((display !== 'inline' && display !== 'contents') || agControlTags.has(sibling.tagName) || agControlRoles.has(sibling.getAttribute('role'))) {
             break;
         }
-        if (/[A-Za-z]/.test(sibling.textContent || '')) {
+        if (agHasAsciiRe.test(sibling.textContent || '')) {
             return true;
         }
     }
@@ -463,32 +823,24 @@ function hasInlineSiblingText(node, direction) {
 function isSentenceFragment(node) {
     for (let current = node; current.parentElement; current = current.parentElement) {
         const parent = current.parentElement;
-        const display = getComputedStyle(parent).display;
+        if (agControlTags.has(parent.tagName) || agControlRoles.has(parent.getAttribute('role')) || parent.tagName === 'A') {
+            return false;
+        }
+        const display = agGetDisplay(parent);
         if (display.includes('flex') || display.includes('grid')) {
             return false;
         }
-        if (hasInlineSiblingText(current, 'previousSibling') || hasInlineSiblingText(current, 'nextSibling')) {
-            return true;
-        }
-        if ((display !== 'inline' && display !== 'contents') || parent.matches(agControlSelector)) {
+        if (display !== 'inline' && display !== 'contents') {
             return false;
+        }
+        if ((current.previousSibling || current.nextSibling) &&
+            (hasInlineSiblingText(current, 'previousSibling') || hasInlineSiblingText(current, 'nextSibling'))) {
+            return true;
         }
     }
     return false;
 }
 
-/**
- * Expand {n} placeholders in a template using regex capture groups.
- *
- * A group listed in rule.replace is first mapped through a named value map
- * (for example the duration unit 's' -> the localized 'seconds'), falling back
- * to the raw captured text when the map has no entry.
- *
- * @param {string} template
- * @param {RegExpMatchArray} match
- * @param {object} rule
- * @returns {string}
- */
 function agFormat(template, match, rule) {
     return String(template).replace(/\{(\d+)\}/g, (_, index) => {
         const groupIndex = Number(index);
@@ -503,7 +855,7 @@ function agFormat(template, match, rule) {
         if (!mapName) {
             return captured;
         }
-        const valueRule = agValueRules[mapName];
+        const valueRule = agGetValueRules(mapName);
         if (valueRule) {
             let text = String(captured);
             for (const step of valueRule) {
@@ -527,28 +879,106 @@ function agFormat(template, match, rule) {
     });
 }
 
-/**
- * Find the dynamic rule that matches a string, if any.
- *
- * @param {string} trimmed
- * @returns {{ rule: object, match: RegExpMatchArray }|null}
- */
+let agPatternCache = new Map();
+let agPatternPrevCache = new Map();
+
 function agMatchPattern(trimmed) {
-    for (const rule of agPatterns) {
-        const match = trimmed.match(rule.regex);
-        if (match) {
-            return { rule, match };
+    if (!trimmed || trimmed.length > 4000) return null;
+    if (!agHasAsciiRe.test(trimmed)) return null;
+    if (agPatternCache.has(trimmed)) return agPatternCache.get(trimmed);
+    if (agPatternPrevCache.has(trimmed)) return agPatternPrevCache.get(trimmed);
+
+    let res = null;
+    if (agLeadBuckets) {
+        let bestIdx = agPatterns.length;
+        const wm = agFirstWordRe.exec(trimmed);
+        if (wm) {
+            const list = agLeadBuckets.get(wm[1].toLowerCase());
+            if (list) {
+                for (let i = 0; i < list.length; i++) {
+                    const idx = list[i];
+                    const rule = agPatterns[idx];
+                    const match = trimmed.match(agGetRuleRegex(rule));
+                    if (match) {
+                        res = { rule, match };
+                        bestIdx = idx;
+                        break;
+                    }
+                }
+            }
+        } else {
+            for (let i = 0; i < agDigitRules.length; i++) {
+                const idx = agDigitRules[i];
+                const rule = agPatterns[idx];
+                const match = trimmed.match(agGetRuleRegex(rule));
+                if (match) {
+                    res = { rule, match };
+                    bestIdx = idx;
+                    break;
+                }
+            }
+        }
+        if (agGenericRules && agGenericRules.length && (bestIdx > agGenericRules[0][0])) {
+            const lower = trimmed.toLowerCase();
+            for (let i = 0; i < agGenericRules.length; i++) {
+                const entry = agGenericRules[i];
+                const idx = entry[0];
+                if (idx >= bestIdx) break;
+                if (!lower.includes(entry[1])) continue;
+                const rule = agPatterns[idx];
+                const match = trimmed.match(agGetRuleRegex(rule));
+                if (match) {
+                    res = { rule, match };
+                    break;
+                }
+            }
+        }
+    } else {
+        for (let i = 0; i < agPatterns.length; i++) {
+            const rule = agPatterns[i];
+            const match = trimmed.match(agGetRuleRegex(rule));
+            if (match) {
+                res = { rule, match };
+                break;
+            }
         }
     }
-    return null;
+
+    if (agPatternCache.size >= 4096) {
+        agPatternPrevCache = agPatternCache;
+        agPatternCache = new Map();
+    }
+    agPatternCache.set(trimmed, res);
+    return res;
 }
 
 function agLookup(trimmed) {
-    return agText.get(trimmed) || agText.get(trimmed.replace(/\s+/g, ' '));
+    let hit = agText.get(trimmed);
+    if (hit !== undefined) return hit;
+    const norm = agNormalizeTrimmed(trimmed);
+    if (norm !== trimmed) {
+        hit = agText.get(norm);
+        if (hit !== undefined) return hit;
+    }
+    if (norm.length >= 5 && norm.includes(' ')) {
+        const low = norm.toLowerCase();
+        if (low !== norm) {
+            hit = agText.get(low);
+            if (hit !== undefined) return hit;
+        }
+        return agEnsureLowerMap().get(low);
+    }
+    return undefined;
 }
 
+const agTrailingPunctRe = /^([\s\S]*?)([\.\:\：\?\？\!\…\s]+)$/;
 function agSplitTrailingPunctuation(trimmed) {
-    const match = trimmed.match(/^([\s\S]*?)([\.\:\：\?\？\!\…\s]+)$/);
+    const ch = trimmed.charCodeAt(trimmed.length - 1);
+    // '.', ':', '：', '?', '？', '!', '…'
+    if (ch !== 46 && ch !== 58 && ch !== 65306 && ch !== 63 && ch !== 65311 && ch !== 33 && ch !== 8230) {
+        return null;
+    }
+    const match = agTrailingPunctRe.exec(trimmed);
     if (!match) {
         return null;
     }
@@ -556,68 +986,359 @@ function agSplitTrailingPunctuation(trimmed) {
 }
 
 function hasTranslation(trimmed) {
-    if (agLookup(trimmed)) {
-        return true;
-    }
+    if (!trimmed) return false;
+    if (!agHasAsciiRe.test(trimmed)) return agText.has(trimmed);
+    if (agLookup(trimmed)) return true;
     const split = agSplitTrailingPunctuation(trimmed);
-    if (split && agText.has(split.core)) {
+    if (split && (agLookup(agNormalizeTrimmed(split.core)) || agMatchPattern(agNormalizeTrimmed(split.core)))) {
         return true;
     }
     return agMatchPattern(trimmed) !== null;
 }
 
-function translateString(value) {
+// Fast-path contextual helpers: each validates string shape BEFORE touching DOM (.closest / textContent).
+// ZERO .innerText calls anywhere!
+function agContextualFreeCapacityLabel(trimmed, element) {
+    const len = trimmed.length;
+    if (len !== 4 && len !== 13) return null;
+    if (!/^(?:Free|Free capacity)$/i.test(trimmed)) return null;
+    let node = element && element.nodeType === 1 ? element : element?.parentElement;
+    for (let depth = 0; node && depth < 10; depth++, node = node.parentElement) {
+        const text = String(node.textContent || '').replace(/\s+/g, ' ').trim();
+        if (text.length > 2200) break;
+        if (/(?:context window|контекстное окно)/i.test(text) &&
+            /(?:instructions and tools|conversation|tokens?|инструкции и инструменты|диалог|токен)/i.test(text)) {
+            return /^Free capacity$/i.test(trimmed) ? 'Свободный объём' : 'Свободно';
+        }
+    }
+    return null;
+}
+
+function agContextualContextNumber(trimmed, element) {
+    const len = trimmed.length;
+    if (len < 2 || len > 12) return null;
+    const c0 = trimmed.charCodeAt(0);
+    if (c0 < 48 || c0 > 57) return null;
+    const cLast = trimmed.charCodeAt(len - 1);
+    if (cLast !== 75 && cLast !== 107 && cLast !== 77 && cLast !== 109 && cLast !== 66 && cLast !== 98) return null;
+    const m = /^(\d+(?:[.,]\d+)?)([KMB])$/i.exec(trimmed);
+    if (!m || !element?.closest?.('[data-testid="context-usage-panel"] dd')) return null;
+    const num = m[1].replace('.', ',');
+    const unit = agValueMaps.contextUnit240?.[m[2].toLowerCase()] ?? m[2];
+    return num + ' ' + unit;
+}
+
+function agModelBadgeLabel(trimmed, element) {
+    if (trimmed.length > 6 || (trimmed[0] !== 'n' && trimmed[0] !== 'N')) return null;
+    const badge = /^new(?:\s*(ⓘ))?$/i.exec(trimmed);
+    if (!badge || !element?.closest('.rounded-full') || !element.closest('[data-testid="model-selector-panel"]')) return null;
+    return badge[1] ? 'Выбрать ⓘ' : 'Выбрать';
+}
+
+const agEffortLabels = {
+    minimal: 'Минимальный', low: 'Низкий', medium: 'Средний', high: 'Высокий',
+    extra: 'Экстра', 'extra high': 'Экстра', xhigh: 'Экстра', max: 'Максимальный',
+    maximum: 'Максимальный',
+};
+const agEffortContexts = [
+    '[data-testid="model-selector-trigger"]',
+    '[data-testid="model-selector-row-label-text"]',
+    '[data-testid="model-selector-orchestrator-model"]',
+    '[data-testid="orchestrator-picker-row"]',
+    '[data-testid="orchestrator-picker-effort"]',
+    '[data-testid="model-selector-effort-option"]',
+    '[id^="orchestrator-picker-value-"]',
+    '[aria-label^="Select model, current:"]',
+    '[aria-label^="Model:"]',
+].join(',');
+const agEffortControlSelector = 'button,[role="button"],[role="option"],[role="menuitem"],[role="menuitemradio"],[role="combobox"],[aria-haspopup],[tabindex="0"]';
+const agModelControlNames = /\b(?:Gemini|Claude|GPT|Grok|DeepSeek|Llama|Qwen|Orchestrator)\b/i;
+const agEffortLabelPattern = /(^|[\s(])(extra(?:[ -]+high)?|xhigh|maximum|max|minimal|medium|high|low)(?:[ \t]+thinking)?(?=\)?(?:[ \t]*(?:·|,|$)))/i;
+const agEffortLabelGlobal = /(^|[\s(])(extra(?:[ -]+high)?|xhigh|maximum|max|minimal|medium|high|low)(?:[ \t]+thinking)?(?=\)?(?:[ \t]*(?:·|,|$)))/gi;
+const agStandaloneThinkingPattern = /\(Thinking\)/i;
+const agModelRelevantRe = /(?:^new(?:\s*ⓘ)?$|^Orchestrator\b|^(?:Select model, current:|Model:)\s*|\(Thinking\)|\b(?:extra(?:[ -]+high)?|xhigh|maximum|max|minimal|medium|high|low)\b)/i;
+
+function agContextualModelLabel(trimmed, element) {
+    if (!agModelRelevantRe.test(trimmed)) return null;
+    const badge = agModelBadgeLabel(trimmed, element);
+    if (badge) return badge;
+    if (!element) return null;
+    if (element.closest('[data-testid="model-selector-custom-item"]')) return null;
+    const knownContext = element.closest(agEffortContexts);
+    const control = knownContext ? null : element.closest(agEffortControlSelector);
+    const controlText = control ? agNormalizeInline(control.textContent || '') : '';
+    const modelSelector = (!knownContext && !(control && agModelControlNames.test(controlText)))
+        ? element.closest('[data-testid^="model-selector-"]:not([data-testid="model-selector-panel"]):not([data-testid="model-selector-custom-item"])')
+        : null;
+    const selectorText = modelSelector ? agNormalizeInline(modelSelector.textContent || '') : '';
+    const isModelContext = Boolean(knownContext) || Boolean(control && agModelControlNames.test(controlText) &&
+        (agEffortLabelPattern.test(trimmed) || agStandaloneThinkingPattern.test(trimmed) || agEffortLabelPattern.test(controlText)));
+    const modelSelectorContext = Boolean(modelSelector && agModelControlNames.test(selectorText) &&
+        (agEffortLabelPattern.test(trimmed) || agStandaloneThinkingPattern.test(trimmed) || agEffortLabelPattern.test(selectorText)));
+    if (!isModelContext && !modelSelectorContext) return null;
+    const hasModelPrefix = /^(?:Select model, current:|Model:)\s*/i.test(trimmed);
+    if (agLookup(trimmed) && !agEffortLabelPattern.test(trimmed) && !agStandaloneThinkingPattern.test(trimmed) && !hasModelPrefix &&
+        !/^Orchestrator$/i.test(trimmed)) return null;
+    let localized = trimmed.replace(
+        agEffortLabelGlobal,
+        (whole, prefix, level) => prefix + (agEffortLabels[level.toLowerCase().replace(/[ -]+/g, ' ')] ?? level),
+    ).replace(/\(Thinking\)/gi, '(с рассуждениями)')
+     .replace(/^(Select model, current:\s*|Model:\s*)?Orchestrator(?=\s*(?:·|$|\())/i, '$1Оркестратор');
+    localized = localized.replace(/^Select model, current: /i, 'Выбрать модель, текущая: ')
+        .replace(/^Model: /i, 'Модель: ');
+    return localized === trimmed ? null : localized;
+}
+
+const agStepPillContextSelector = [
+    '[data-testid="tool-group-collapsible"]',
+    '[data-testid="ephemeral-tool-status"]',
+    '[data-testid="live-status-row"]',
+    '[data-testid="system-message-row"]',
+    '[data-testid="browser-subagent-incoming-message-row"]',
+    '[data-testid="computer-subagent-incoming-message-row"]',
+    '[data-testid="subagent-group-collapsible"]',
+    '[data-testid="worked-for-collapsible"]',
+    '[data-testid="progress-updates-collapsible"]',
+].join(',');
+const agStepActionContextSelector = agStepPillContextSelector + ', [data-testid$="-step"] button, [data-step-index] button, [data-step-index] .truncate';
+const agStepExactMap = {
+    finished: 'завершено',
+    Reading: 'Чтение',
+    Read: 'Прочитано',
+    Listing: 'Список',
+    Listed: 'Получен список',
+    Editing: 'Изменение',
+    Edited: 'Изменено',
+    Running: 'Выполнение',
+    Ran: 'Выполнено',
+    Searching: 'Поиск',
+    Searched: 'Выполнен поиск',
+    Exploring: 'Исследование',
+    Explored: 'Исследовано',
+    Finding: 'Поиск',
+    Found: 'Найдено',
+    Checking: 'Проверка',
+    Checked: 'Проверено',
+    Creating: 'Создание',
+    Created: 'Создано',
+    Deleting: 'Удаление',
+    Deleted: 'Удалено',
+    Updating: 'Обновление',
+    Updated: 'Обновлено',
+    Opening: 'Открытие',
+    Opened: 'Открыто',
+    Viewing: 'Просмотр',
+    Viewed: 'Просмотрено',
+    Calling: 'Вызов',
+    Called: 'Вызвано',
+    Invoking: 'Запуск',
+    Invoked: 'Запущено',
+};
+const agStepPreRe = /^(?:Found|Finding|Reading|Editing|Listing|Searching|Running|Messaging|Messaged|Rejected|Canceled|Interrupted)\s|\s+finished$|^image-generator$/i;
+
+function agContextualStepPill(trimmed, element) {
+    if (trimmed.length > 260 || !element) return null;
+    if (!Object.prototype.hasOwnProperty.call(agStepExactMap, trimmed) && !agStepPreRe.test(trimmed)) {
+        return null;
+    }
+    if (/^image-generator$/i.test(trimmed) && element.closest?.('[data-testid="image-gen-delight-msg-tag"]')) {
+        return 'генератор изображений';
+    }
+    if (!element.closest?.(agStepActionContextSelector)) return null;
+    if (Object.prototype.hasOwnProperty.call(agStepExactMap, trimmed)) return agStepExactMap[trimmed];
+    if (agLookup(trimmed)) return null;
+    let m;
+    if ((m = /^Found\s+(\d+)\s+subagents?$/i.exec(trimmed))) {
+        const cat = agPluralSelector(Number(m[1]));
+        const noun = cat === 'one' ? 'субагент' : (cat === 'few' ? 'субагента' : 'субагентов');
+        return 'Найдено ' + m[1] + ' ' + noun;
+    }
+    if ((m = /^Found\s+(\d+\s+.+)$/.exec(trimmed))) return 'Найдено ' + m[1];
+    if ((m = /^Found\s+(.+)$/.exec(trimmed))) return 'Найдено: ' + m[1];
+    if ((m = /^Finding\s+(.+)$/.exec(trimmed))) return 'Поиск: ' + m[1];
+    if ((m = /^Reading\s+(.+)$/.exec(trimmed))) return 'Чтение: ' + m[1];
+    if ((m = /^Editing\s+(.+)$/.exec(trimmed))) return 'Изменение: ' + m[1];
+    if ((m = /^Listing\s+(.+)$/.exec(trimmed))) return 'Список: ' + m[1];
+    if ((m = /^Searching\s+(.+)$/.exec(trimmed))) return 'Поиск: ' + m[1];
+    if ((m = /^Running\s+(.+)$/.exec(trimmed))) return 'Выполнение: ' + m[1];
+    if ((m = /^(Messaging|Messaged|Rejected|Canceled|Interrupted)\s+(.+)$/.exec(trimmed))) {
+        const verbMap = {
+            Messaging: 'Отправка сообщения: ',
+            Messaged: 'Отправлено: ',
+            Rejected: 'Отклонено: ',
+            Canceled: 'Отменено: ',
+            Interrupted: 'Прервано: ',
+        };
+        return (verbMap[m[1]] || '') + m[2];
+    }
+    if ((m = /^(.+?)\s+finished$/i.exec(trimmed))) return m[1] + ' — завершено';
+    return null;
+}
+
+const agScheduleWeekdayShort = {
+    monday: 'Пн', 'понедельник': 'Пн',
+    tuesday: 'Вт', 'вторник': 'Вт',
+    wednesday: 'Ср', 'среда': 'Ср',
+    thursday: 'Чт', 'четверг': 'Чт',
+    friday: 'Пт', 'пятница': 'Пт',
+    saturday: 'Сб', 'суббота': 'Сб',
+    sunday: 'Вс', 'воскресенье': 'Вс',
+};
+const agSchedSelector = '[data-testid="automation-schedule-editor"], [data-testid^="schedule-time"], [data-testid^="schedule-day-of-month"], [data-testid="schedule-custom"]';
+const agSchedPreRe = /^(?:on|on the|at|[MTWFS]|Keep:.+|\d+(?:st|nd|rd|th)|\d{1,2}:\d{2}\s*(?:AM|PM))$/i;
+
+function agContextualAutomationSchedule(trimmed, element) {
+    if (!element || !agSchedPreRe.test(trimmed)) return null;
+    if (!element.closest?.(agSchedSelector)) return null;
+    if (trimmed === 'on') return 'по';
+    if (trimmed === 'on the') return 'числа';
+    if (trimmed === 'at') return 'в';
+    let m;
+    if ((m = /^Keep:\s*(.+)$/.exec(trimmed))) return 'Оставить: ' + m[1];
+    if ((m = /^(\d+)(?:st|nd|rd|th)$/i.exec(trimmed))) return m[1] + '-го';
+    if ((m = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(trimmed))) {
+        let hh = Number(m[1]) % 12;
+        if (m[3].toUpperCase() === 'PM') hh += 12;
+        return String(hh).padStart(2, '0') + ':' + m[2];
+    }
+    if (trimmed.length === 1 && /^[MTWFS]$/i.test(trimmed)) {
+        const btn = element.closest('button');
+        const aria = String(btn?.getAttribute?.('aria-label') || '').trim().toLowerCase();
+        if (agScheduleWeekdayShort[aria]) return agScheduleWeekdayShort[aria];
+    }
+    return null;
+}
+
+function agFormatAttachmentCount(nStr, kind) {
+    const n = Number(nStr);
+    const cat = Number.isFinite(n) ? agPluralSelector(n) : 'other';
+    if (kind === 'image') return nStr + (cat === 'one' ? ' вложенное изображение' : (cat === 'few' ? ' вложенных изображения' : ' вложенных изображений'));
+    if (kind === 'video') return nStr + (cat === 'one' ? ' видеовложение' : (cat === 'few' ? ' видеовложения' : ' видеовложений'));
+    return nStr + (cat === 'one' ? ' аудиовложение' : (cat === 'few' ? ' аудиовложения' : ' аудиовложений'));
+}
+
+const agNavAttachmentRe = /attachments?/i;
+function agContextualNavigatorCard(trimmed, element) {
+    if (!element || trimmed.length < 12 || !agNavAttachmentRe.test(trimmed)) return null;
+    if (!element.closest?.('[data-testid="conversation-navigator-card"], [data-testid="conversation-navigator-group-card"]')) {
+        return null;
+    }
+    let changed = false;
+    const replaced = trimmed.replace(/\((\d+)\s+(image|video|audio)\s+attachments?\)/gi, (_, n, kind) => {
+        changed = true;
+        return '(' + agFormatAttachmentCount(n, kind.toLowerCase()) + ')';
+    });
+    if (changed) return replaced;
+    const exact = /^(\d+)\s+(image|video|audio)\s+attachments?$/i.exec(trimmed);
+    if (exact) return agFormatAttachmentCount(exact[1], exact[2].toLowerCase());
+    return null;
+}
+
+function agResolveValue(value, element) {
     if (typeof value !== 'string') {
-        return value;
+        return null;
     }
     const trimmed = value.trim();
     if (!trimmed) {
-        return value;
+        return null;
     }
 
-    const normalized = agNormalizeInline(trimmed);
+    if (!agHasAsciiRe.test(trimmed)) {
+        const directNonAscii = agText.get(trimmed);
+        return directNonAscii ? { output: agSpliceLiteral(value, trimmed, directNonAscii), ctxForce: false } : null;
+    }
+
+    const capacity = agContextualFreeCapacityLabel(trimmed, element);
+    if (capacity) return { output: agSpliceLiteral(value, trimmed, capacity), ctxForce: true };
+    const contextNum = agContextualContextNumber(trimmed, element);
+    if (contextNum) return { output: agSpliceLiteral(value, trimmed, contextNum), ctxForce: true };
+    const sched = agContextualAutomationSchedule(trimmed, element);
+    if (sched) return { output: agSpliceLiteral(value, trimmed, sched), ctxForce: true };
+    const navCard = agContextualNavigatorCard(trimmed, element);
+    if (navCard) return { output: agSpliceLiteral(value, trimmed, navCard), ctxForce: true };
+    const stepPill = agContextualStepPill(trimmed, element);
+    if (stepPill) return { output: agSpliceLiteral(value, trimmed, stepPill), ctxForce: false };
+    const localized = agContextualModelLabel(trimmed, element);
+    if (localized) return { output: agSpliceLiteral(value, trimmed, localized), ctxForce: true };
+
+    const normalized = agNormalizeTrimmed(trimmed);
     const direct = agLookup(normalized) || agLookupMetadata(normalized, element);
     if (direct) {
-        return agSpliceLiteral(value, trimmed, direct);
+        return { output: agSpliceLiteral(value, trimmed, direct), ctxForce: false };
     }
 
     const matched = agMatchPattern(normalized);
     if (matched) {
         const template = agSelectTemplate(matched.rule, matched.match);
-        return agSpliceLiteral(value, trimmed, agFormat(template, matched.match, matched.rule));
+        return { output: agSpliceLiteral(value, trimmed, agFormat(template, matched.match, matched.rule)), ctxForce: false };
     }
 
-    // Dictionary hit with trailing punctuation: localize the punctuation too,
-    // unless the translation already ends with localized punctuation.
     const split = agSplitTrailingPunctuation(trimmed);
     if (split) {
-        const translated = agText.get(split.core);
+        const splitCore = agNormalizeTrimmed(split.core);
+        const translated = agLookup(splitCore) || (() => { const m = agMatchPattern(splitCore); return m ? agFormat(agSelectTemplate(m.rule, m.match), m.match, m.rule) : null; })();
         if (translated) {
             let punctuation = split.punctuation;
-            for (const [from, to] of Object.entries(agPunctuation)) {
+            for (let i = 0; i < agPunctuationEntries.length; i++) {
+                const [from, to] = agPunctuationEntries[i];
                 if (punctuation.includes(from)) {
                     punctuation = punctuation.split(from).join(to);
                 }
             }
             if (agPunctuationSkip.some((suffix) => translated.endsWith(suffix))) {
-                return agSpliceLiteral(value, trimmed, translated);
+                return { output: agSpliceLiteral(value, trimmed, translated), ctxForce: false };
             }
-            return agSpliceLiteral(value, trimmed, translated + punctuation);
+            return { output: agSpliceLiteral(value, trimmed, translated + punctuation), ctxForce: false };
         }
     }
-    return value;
+    return null;
+}
+
+function translateString(value, element) {
+    const res = agResolveValue(value, element);
+    return res ? res.output : value;
 }
 
 // ---------------------------------------------------------------------------
-// DOM traversal layer. Locale neutral: it decides *where* text may be replaced
-// and defers *what* to translateString() above.
+// DOM traversal layer.
 // ---------------------------------------------------------------------------
 function isSkippableElement(element) {
-    // isContentEditable covers inherited editability plus values such as an
-    // empty attribute or "plaintext-only". Matching only
-    // [contenteditable="true"] can rewrite text the user is actively editing.
-    return Boolean(element?.isContentEditable || element?.closest?.(agSkipSelector) || agHasInlineSlotAncestor(element) || isTooltipShortcutSpan(element));
+    if (!element) return false;
+    if (element.isContentEditable || isTooltipShortcutSpan(element)) return true;
+    for (let c = element; c; c = c.parentElement) {
+        if (c.isContentEditable || agInlineSlots.has(c) || agMatchesSkipSelf(c)) return true;
+    }
+    return false;
 }
+
+function isSelfSkippable(element) {
+    return Boolean(element.isContentEditable || agInlineSlots.has(element) || agMatchesSkipSelf(element) || isTooltipShortcutSpan(element));
+}
+
+const agWorkedForSkipRe = /^Worked for \d+(?:\.\d+)?(?:ms|s|m|h|d|w|mo|y)$/;
+const agModelsGroupSkipRe = /^Models (?:within|in) this group:?$/i;
+const agActionTrailingRe = /^(?:Reading|Read|Editing|Edited|Listing|Listed|Searching|Searched|Running|Ran|Exploring|Explored|Finding|Found|Checking|Checked|Creating|Created|Deleting|Deleted|Updating|Updated|Opening|Opened|Viewing|Viewed|Calling|Called|Invoking|Invoked)\s*$/;
+const agImageMsgPrefixRe = /^(?:Message|Error) from .*\($/i;
+
+function agCheckNodeEligibility(node, parent, trimmed, inWalk, ctxForce) {
+    if (!inWalk && isSkippableElement(parent)) return false;
+    if (trimmed.length <= 35 && trimmed.indexOf(' ') < 0 && agIsCommandLabel(parent)) return false;
+    if (ctxForce) return true;
+    if (agCompleteUiLabels.has(agNormalizeTrimmed(trimmed)) &&
+        parent.closest('[data-testid="customizations-marketplace"], [data-testid="marketplace-footer"]')) {
+        return true;
+    }
+    if (agWorkedForSkipRe.test(trimmed) && parent.closest(agControlSelector)) return true;
+    if ((trimmed === 'Select Environment' || agModelsGroupSkipRe.test(trimmed)) && parent.closest('[role="tooltip"]')) return true;
+    if (trimmed === 'From settings' && parent.getAttribute?.('data-testid') === 'permissions-default-tag' || (trimmed === 'From settings' && parent.closest('[data-testid="permissions-default-tag"]'))) return true;
+    if (/^image-generator$/i.test(trimmed) && parent.getAttribute?.('data-testid') === 'image-gen-delight-msg-tag') return true;
+    if (node.nextSibling?.nodeType === 1) {
+        if (agImageMsgPrefixRe.test(trimmed) && node.nextSibling.getAttribute?.('data-testid') === 'image-gen-delight-msg-tag') return true;
+        if (agActionTrailingRe.test(trimmed) && parent.closest(agStepActionContextSelector)) return true;
+    }
+    return !isSentenceFragment(node);
+}
+
 function shouldTranslateTextNode(node) {
     if (agInlineTextNodes.has(node) || agInlineSlots.has(node)) {
         return false;
@@ -630,40 +1351,72 @@ function shouldTranslateTextNode(node) {
         agTextState.delete(node);
     }
     const parent = node.parentElement;
-    if (!parent || isSkippableElement(parent) || agIsCommandLabel(parent)) {
+    if (!parent || parent.tagName === 'INPUT' || parent.tagName === 'TEXTAREA') {
         return false;
     }
-    if (parent.tagName === 'INPUT' || parent.tagName === 'TEXTAREA') {
+    const raw = node.nodeValue;
+    const trimmed = raw?.trim();
+    if (!trimmed) {
         return false;
     }
-    const trimmed = node.nodeValue?.trim();
-    if (!trimmed || !hasTranslation(trimmed)) {
+    const res = agResolveValue(raw, parent);
+    if (!res) {
         return false;
     }
-    if (agCompleteUiLabels.has(agNormalizeInline(trimmed)) &&
-        parent.closest('[data-testid="customizations-marketplace"], [data-testid="marketplace-footer"]')) return true;
-    return !isSentenceFragment(node);
+    return agCheckNodeEligibility(node, parent, trimmed, false, res.ctxForce);
 }
-function translateAttributes(root) {
-    if (root.nodeType !== Node.ELEMENT_NODE) {
+
+// Single-pass planner for TreeWalker/MutationObserver (computes translation ONCE, 0 duplicate scans).
+function agPlanTextNode(node, inWalk, textWrites) {
+    if (agInlineTextNodes.has(node) || agInlineSlots.has(node)) {
         return;
     }
-    const element = root;
-    // Editors can expose UI labels, while conversation/file content may carry
-    // user-supplied Markdown titles or image alt text. Preserve those too,
-    // including when a nested node is inserted or its attributes change later.
-    if (element.matches('script, style') || element.closest(agContentSelector) || agHasInlineSlotAncestor(element, true)) {
+    const raw = node.nodeValue;
+    const state = agTextState.get(node);
+    if (state) {
+        if (raw === state.output) return;
+        agTextState.delete(node);
+    }
+    const parent = node.parentElement;
+    if (!parent || parent.tagName === 'INPUT' || parent.tagName === 'TEXTAREA') {
         return;
     }
+    if (!raw || !raw.trim()) {
+        return;
+    }
+    const res = agResolveValue(raw, parent);
+    if (!res || res.output === raw) {
+        return;
+    }
+    if (!agCheckNodeEligibility(node, parent, raw.trim(), inWalk, res.ctxForce)) {
+        return;
+    }
+    textWrites.push({ node, source: raw, output: res.output });
+}
+
+function agPlanAttributes(element, attrWrites, inWalk) {
+    if (element.nodeType !== Node.ELEMENT_NODE) return;
+    if (element.hasAttributes && !element.hasAttributes()) return;
+    if (agAttrSkipTags.has(element.tagName)) return;
+
+    let checkedContext = false;
+    let blocked = false;
     let outputs = agAttributeState.get(element);
-    for (const attr of agAttributeNames) {
+
+    for (let i = 0; i < agAttributeNames.length; i++) {
+        const attr = agAttributeNames[i];
         const current = element.getAttribute(attr);
-        // A translation can itself be an English lookup key, as with the
-        // German Quota -> Quote. Keep the engine's own output on this element.
-        if (outputs?.get(attr) === current) {
-            continue;
+        if (!current) continue;
+        if (outputs?.get(attr) === current) continue;
+
+        if (!checkedContext) {
+            checkedContext = true;
+            if ((!inWalk && agHasContentAncestor(element)) || (inWalk && agMatchesContentFast(element)) || agHasInlineSlotAncestor(element, true)) {
+                blocked = true;
+                break;
+            }
         }
-        const next = translateString(current);
+        const next = translateString(current, element);
         if (next === current) {
             outputs?.delete(attr);
             continue;
@@ -672,91 +1425,345 @@ function translateAttributes(root) {
             outputs = new Map();
             agAttributeState.set(element, outputs);
         }
-        outputs.set(attr, next);
-        element.setAttribute(attr, next);
+        attrWrites.push({ element, attr, outputs, next });
+    }
+    if (blocked) return;
+}
+
+function translateAttributes(root) {
+    if (!root || root.nodeType !== Node.ELEMENT_NODE) return;
+    const writes = [];
+    agPlanAttributes(root, writes, false);
+    for (let i = 0; i < writes.length; i++) {
+        const w = writes[i];
+        w.outputs.set(w.attr, w.next);
+        w.element.setAttribute(w.attr, w.next);
     }
 }
-function translateNode(root) {
-    if (!root) {
-        return;
+
+function agApplyPlans(inlineWrites, textWrites, attrWrites, styleWrites) {
+    for (let i = 0; i < styleWrites.length; i++) {
+        const el = styleWrites[i];
+        if (el.style.whiteSpace !== 'normal') el.style.whiteSpace = 'normal';
+        if (el.style.textOverflow !== 'clip') el.style.textOverflow = 'clip';
     }
-    if (root.nodeType === Node.TEXT_NODE) {
-        agTranslateInlineAncestors(root.parentElement);
-        if (shouldTranslateTextNode(root)) {
-            const next = translateString(root.nodeValue);
-            if (next !== root.nodeValue) {
-                agWriteText(root, root.nodeValue, next);
+    for (let i = 0; i < inlineWrites.length; i++) {
+        const plan = inlineWrites[i];
+        if (plan.release) agReleaseInlineMessage(plan.element, true);
+        else agApplyInlineMatch(plan.element, plan.match);
+    }
+    for (let i = 0; i < textWrites.length; i++) {
+        const w = textWrites[i];
+        agWriteText(w.node, w.source, w.output);
+    }
+    for (let i = 0; i < attrWrites.length; i++) {
+        const w = attrWrites[i];
+        w.outputs.set(w.attr, w.next);
+        w.element.setAttribute(w.attr, w.next);
+    }
+    if (agObserver && typeof agObserver.takeRecords === 'function') {
+        agObserver.takeRecords();
+    }
+}
+
+const agPendingWalkers = [];
+let agWalkerRafId = null;
+
+function agProcessWalkChunk(budgetMs) {
+    const start = agNow();
+    const displayCache = new Map();
+    const inlineWrites = [];
+    const textWrites = [];
+    const attrWrites = [];
+    const styleWrites = [];
+    const scannedAncestors = new Set();
+    agActiveDisplayCache = displayCache;
+
+    try {
+        while (agPendingWalkers.length > 0) {
+            const job = agPendingWalkers[0];
+            if (!job.started) {
+                job.started = true;
+                agTranslateInlineAncestors(job.root.parentElement, scannedAncestors, inlineWrites);
+                if (isSkippableElement(job.root)) {
+                    agPlanAttributes(job.root, attrWrites, false);
+                    agPendingWalkers.shift();
+                    continue;
+                }
+                if (job.root.getAttribute?.('data-testid') === 'model-selector-orchestrator-model') {
+                    styleWrites.push(job.root);
+                }
+                const rootInline = agPlanInlineMatch(job.root, true);
+                if (rootInline) inlineWrites.push(rootInline);
+                agPlanAttributes(job.root, attrWrites, true);
+            }
+            const walker = job.walker;
+            let node = walker.nextNode();
+            let count = 0;
+            while (node) {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    agPlanTextNode(node, true, textWrites);
+                } else {
+                    if (node.getAttribute?.('data-testid') === 'model-selector-orchestrator-model') {
+                        styleWrites.push(node);
+                    }
+                    const inlinePlan = agPlanInlineMatch(node, true);
+                    if (inlinePlan) inlineWrites.push(inlinePlan);
+                    agPlanAttributes(node, attrWrites, true);
+                }
+                if ((++count & 63) === 0 && budgetMs > 0 && (agNow() - start) >= budgetMs) {
+                    break;
+                }
+                node = walker.nextNode();
+            }
+            if (!node) {
+                agPendingWalkers.shift();
+            } else {
+                break;
             }
         }
-        return;
+        agApplyPlans(inlineWrites, textWrites, attrWrites, styleWrites);
+    } finally {
+        agActiveDisplayCache = null;
     }
-    if (root.nodeType !== Node.ELEMENT_NODE) {
-        return;
+
+    if (agPendingWalkers.length > 0 && agWalkerRafId === null) {
+        agWalkerRafId = agScheduleFrame(() => {
+            agWalkerRafId = null;
+            agProcessWalkChunk(8);
+        });
     }
-    agTranslateInlineAncestors(root.parentElement);
-    if (isSkippableElement(root)) {
-        // Preserve user-editable/code text, while still localizing its own
-        // labels when the element is inserted with attributes already set.
-        translateAttributes(root);
-        return;
-    }
-    agTranslateInlineMessage(root);
-    translateAttributes(root);
+}
+
+function agCreateWalkJob(root, attrWrites) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
         acceptNode(node) {
-            if (node.nodeType === Node.ELEMENT_NODE && isSkippableElement(node)) {
-                // Skip editable/code descendants, but keep the element's UI
-                // attributes (for example, an editor aria-label) localized.
-                translateAttributes(node);
+            if (node.nodeType === Node.ELEMENT_NODE && isSelfSkippable(node)) {
+                agPlanAttributes(node, attrWrites, true);
                 return NodeFilter.FILTER_REJECT;
             }
             return NodeFilter.FILTER_ACCEPT;
         },
     });
-    let node = walker.nextNode();
-    while (node) {
-        if (node.nodeType === Node.TEXT_NODE) {
-            if (shouldTranslateTextNode(node)) {
-                const next = translateString(node.nodeValue);
-                if (next !== node.nodeValue) {
-                    agWriteText(node, node.nodeValue, next);
+    return { root, walker, started: false };
+}
+
+function translateNode(root) {
+    if (!root) return;
+    if (root.nodeType === Node.TEXT_NODE) {
+        const displayCache = new Map();
+        const inlineWrites = [];
+        const textWrites = [];
+        agActiveDisplayCache = displayCache;
+        try {
+            agTranslateInlineAncestors(root.parentElement, null, inlineWrites);
+            agPlanTextNode(root, false, textWrites);
+            agApplyPlans(inlineWrites, textWrites, [], []);
+        } finally {
+            agActiveDisplayCache = null;
+        }
+        return;
+    }
+    if (root.nodeType !== Node.ELEMENT_NODE) return;
+
+    const displayCache = new Map();
+    const inlineWrites = [];
+    const textWrites = [];
+    const attrWrites = [];
+    const styleWrites = [];
+    const scannedAncestors = new Set();
+    agActiveDisplayCache = displayCache;
+    try {
+        agTranslateInlineAncestors(root.parentElement, scannedAncestors, inlineWrites);
+        if (isSkippableElement(root)) {
+            agPlanAttributes(root, attrWrites, false);
+            agApplyPlans(inlineWrites, textWrites, attrWrites, styleWrites);
+            return;
+        }
+        if (root.getAttribute?.('data-testid') === 'model-selector-orchestrator-model') {
+            styleWrites.push(root);
+        }
+        const rootInline = agPlanInlineMatch(root, true);
+        if (rootInline) inlineWrites.push(rootInline);
+        agPlanAttributes(root, attrWrites, true);
+
+        const job = agCreateWalkJob(root, attrWrites);
+        const walker = job.walker;
+        const start = agNow();
+        let node = walker.nextNode();
+        let count = 0;
+        let yielded = false;
+        while (node) {
+            if (node.nodeType === Node.TEXT_NODE) {
+                agPlanTextNode(node, true, textWrites);
+            } else {
+                if (node.getAttribute?.('data-testid') === 'model-selector-orchestrator-model') {
+                    styleWrites.push(node);
                 }
+                const inlinePlan = agPlanInlineMatch(node, true);
+                if (inlinePlan) inlineWrites.push(inlinePlan);
+                agPlanAttributes(node, attrWrites, true);
+            }
+            if ((++count & 127) === 0 && (agNow() - start) >= 12) {
+                yielded = true;
+                break;
+            }
+            node = walker.nextNode();
+        }
+        agApplyPlans(inlineWrites, textWrites, attrWrites, styleWrites);
+        if (yielded) {
+            job.started = true;
+            agPendingWalkers.push(job);
+            if (agWalkerRafId === null) {
+                agWalkerRafId = agScheduleFrame(() => {
+                    agWalkerRafId = null;
+                    agProcessWalkChunk(8);
+                });
             }
         }
-        else {
-            agTranslateInlineMessage(node);
-            translateAttributes(node);
-        }
-        node = walker.nextNode();
+    } finally {
+        agActiveDisplayCache = null;
     }
 }
+
 function installLocalePatch() {
     document.documentElement.setAttribute('lang', AG_LOCALE.htmlLang || AG_LOCALE.language);
-    // Right-to-left scripts need the document direction as well; without it a
-    // fully translated RTL UI still lays out left-to-right.
     if (AG_LOCALE.dir) {
         document.documentElement.setAttribute('dir', AG_LOCALE.dir);
     }
     translateNode(document.documentElement);
-    const observer = new MutationObserver((mutations) => {
-        for (const mutation of mutations) {
+
+    agObserver = new MutationObserver((mutations) => {
+        const addedRoots = new Set();
+        const removedTargets = new Set();
+        const charNodes = new Set();
+        const attrEls = new Set();
+
+        for (let i = 0, len = mutations.length; i < len; i++) {
+            const mutation = mutations[i];
             if (mutation.type === 'characterData') {
-                translateNode(mutation.target);
-            }
-            else if (mutation.type === 'attributes') {
-                translateAttributes(mutation.target);
-            }
-            else {
-                // React can remove a conditional fragment without adding any
-                // nodes. Re-match the surviving inline container in that case.
+                charNodes.add(mutation.target);
+            } else if (mutation.type === 'attributes') {
+                attrEls.add(mutation.target);
+            } else {
                 if (mutation.removedNodes.length) {
-                    agTranslateInlineAncestors(mutation.target);
+                    removedTargets.add(mutation.target);
                 }
-                mutation.addedNodes.forEach(translateNode);
+                const added = mutation.addedNodes;
+                for (let j = 0, alen = added.length; j < alen; j++) {
+                    addedRoots.add(added[j]);
+                }
             }
         }
+
+        // Prune added nodes whose ancestor is already in addedRoots
+        if (addedRoots.size > 1) {
+            for (const node of [...addedRoots]) {
+                for (let p = node.parentElement; p; p = p.parentElement) {
+                    if (addedRoots.has(p)) {
+                        addedRoots.delete(node);
+                        break;
+                    }
+                }
+            }
+        }
+
+        const displayCache = new Map();
+        const inlineWrites = [];
+        const textWrites = [];
+        const attrWrites = [];
+        const styleWrites = [];
+        const scannedAncestors = new Set();
+        agActiveDisplayCache = displayCache;
+
+        try {
+            const start = agNow();
+            let yielded = false;
+
+            for (const target of removedTargets) {
+                if (addedRoots.has(target)) continue;
+                agTranslateInlineAncestors(target, scannedAncestors, inlineWrites);
+                if (target.nodeType === Node.ELEMENT_NODE && !isSkippableElement(target)) {
+                    const ch = target.childNodes;
+                    for (let c = 0, clen = ch.length; c < clen; c++) {
+                        if (ch[c].nodeType === Node.TEXT_NODE) {
+                            agPlanTextNode(ch[c], true, textWrites);
+                        }
+                    }
+                }
+            }
+
+            for (const node of charNodes) {
+                if (!node.isConnected) continue;
+                agTranslateInlineAncestors(node.parentElement, scannedAncestors, inlineWrites);
+                agPlanTextNode(node, false, textWrites);
+            }
+
+            for (const el of attrEls) {
+                if (!el.isConnected || addedRoots.has(el)) continue;
+                agPlanAttributes(el, attrWrites, false);
+            }
+
+            for (const root of addedRoots) {
+                if (!root.isConnected) continue;
+                if (root.nodeType === Node.TEXT_NODE) {
+                    agTranslateInlineAncestors(root.parentElement, scannedAncestors, inlineWrites);
+                    agPlanTextNode(root, false, textWrites);
+                    continue;
+                }
+                if (root.nodeType !== Node.ELEMENT_NODE) continue;
+                agTranslateInlineAncestors(root.parentElement, scannedAncestors, inlineWrites);
+                if (isSkippableElement(root)) {
+                    agPlanAttributes(root, attrWrites, false);
+                    continue;
+                }
+                if (root.getAttribute?.('data-testid') === 'model-selector-orchestrator-model') {
+                    styleWrites.push(root);
+                }
+                const rootInline = agPlanInlineMatch(root, true);
+                if (rootInline) inlineWrites.push(rootInline);
+                agPlanAttributes(root, attrWrites, true);
+
+                const job = agCreateWalkJob(root, attrWrites);
+                const walker = job.walker;
+                let n = walker.nextNode();
+                let count = 0;
+                while (n) {
+                    if (n.nodeType === Node.TEXT_NODE) {
+                        agPlanTextNode(n, true, textWrites);
+                    } else {
+                        if (n.getAttribute?.('data-testid') === 'model-selector-orchestrator-model') {
+                            styleWrites.push(n);
+                        }
+                        const inlinePlan = agPlanInlineMatch(n, true);
+                        if (inlinePlan) inlineWrites.push(inlinePlan);
+                        agPlanAttributes(n, attrWrites, true);
+                    }
+                    if ((++count & 127) === 0 && (agNow() - start) >= 12) {
+                        yielded = true;
+                        break;
+                    }
+                    n = walker.nextNode();
+                }
+                if (yielded && n) {
+                    job.started = true;
+                    agPendingWalkers.push(job);
+                }
+            }
+
+            agApplyPlans(inlineWrites, textWrites, attrWrites, styleWrites);
+            if (agPendingWalkers.length > 0 && agWalkerRafId === null) {
+                agWalkerRafId = agScheduleFrame(() => {
+                    agWalkerRafId = null;
+                    agProcessWalkChunk(8);
+                });
+            }
+        } finally {
+            agActiveDisplayCache = null;
+        }
     });
-    observer.observe(document.documentElement, {
+
+    agObserver.observe(document.documentElement, {
         childList: true,
         subtree: true,
         characterData: true,

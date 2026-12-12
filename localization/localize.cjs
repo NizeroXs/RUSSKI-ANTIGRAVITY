@@ -79,11 +79,19 @@ function build(bytes) {
         )
     );
     const mergedMetadataSources = [...new Set([...baseMetadataSources, ...extraMetadataSources])];
+    const metadataRows = mergedMetadataSources
+        .map(raw => {
+            const s = String(raw).trim().replace(/\s+/g, ' ');
+            const out = dictionary.get(s);
+            return out ? { source: s, output: out } : null;
+        })
+        .filter(Boolean);
     const locale = {
         ...restBase,
         localReviewUi: {
             ...(restBase.localReviewUi || {}),
-            metadataSources: mergedMetadataSources,
+            metadataSources: undefined,
+            metadataRows,
         },
         text,
         punctuationSkipSuffixes: Array.isArray(restBase.punctuationSkipSuffixes) && restBase.punctuationSkipSuffixes.length
@@ -555,425 +563,104 @@ function build(bytes) {
         ],
     };
 
-    let engine = fs.readFileSync(path.join(__dirname,'upstream/engine.jsfrag'), 'utf8').replace(/\r\n/g, '\n');
-    engine = replaceAnchor(engine, "    '.file-viewer-root',\n    '[data-testid=\"user-input-step\"]',\n", "    '.file-viewer-root',\n");
-    engine = replaceAnchor(engine, `const agText = new Map(Object.entries(AG_LOCALE.text || {}));`, `const agText = new Map(Object.entries(AG_LOCALE.text || {}));
-const agTextLower = new Map();
-for (const [k, v] of agText) {
-    if (k.length >= 5 && /\\s/.test(k)) {
-        const lk = k.trim().replace(/\\s+/g, ' ').toLowerCase();
-        agTextLower.set(lk, v);
-    }
-}`);
-    engine = replaceAnchor(engine, `function agMatchPattern(trimmed) {
-    for (const rule of agPatterns) {
-        const match = trimmed.match(rule.regex);
-        if (match) {
-            return { rule, match };
-        }
-    }
-    return null;
-}`, `const agPatternCache = new Map();
-function agMatchPattern(trimmed) {
-    if (agPatternCache.has(trimmed)) return agPatternCache.get(trimmed);
-    let res = null;
-    for (const rule of agPatterns) {
-        const match = trimmed.match(rule.regex);
-        if (match) {
-            res = { rule, match };
-            break;
-        }
-    }
-    if (agPatternCache.size >= 4096) agPatternCache.clear();
-    agPatternCache.set(trimmed, res);
-    return res;
-}`);
-    engine = replaceAnchor(engine, `function agLookup(trimmed) {\n    return agText.get(trimmed) || agText.get(trimmed.replace(/\\s+/g, ' '));\n}`, `function agLookup(trimmed) {
-    const norm = trimmed.replace(/\\s+/g, ' ');
-    return agText.get(trimmed) || agText.get(norm) || (norm.length >= 5 && /\\s/.test(norm) ? agTextLower.get(norm.toLowerCase()) : undefined);
-}`);
-    engine = replaceAnchor(engine, "const agAttributeNames = ['aria-label', 'title', 'placeholder', 'data-tooltip', 'alt'];", "const agAttributeNames = ['aria-label', 'title', 'placeholder', 'data-tooltip', 'alt', 'aria-valuetext', 'aria-roledescription'];");
-    engine = replaceAnchor(engine, 'const agContentSelector = [', `const agContentSelector = [
-    '[data-testid="user-message-content"]',
-    '[data-testid="planner-response-text"]',
-    '[data-testid="progress-update-response-text"]',
-    '[data-testid="agent-message-bubble"]',
-    '.code-block', '.code-line', '.line-content', '[data-line-number]',
-    '[data-testid="vcs-commit-message"]', '[data-testid="markdown-frontmatter"]',
-    '[data-testid="pdf-text-layer"]', '[data-testid="comment-card-text"]',
-    '[data-print-root]', '.notebook-markdown-cell', '.msg-body',`);
-    engine = replaceAnchor(engine, "    '.xterm',\n", `    '.xterm',
-    '.google-symbols',
-    '.material-symbols-outlined',
-    '.material-symbols-rounded',
-    '.material-symbols-sharp',
-    '.material-icons',
-    '.codicon',
-`);
-    engine = replaceAnchor(
-        engine,
-        "const agMetadataSelector = '[data-testid=\"customizations-marketplace\"], [data-testid=\"plugin-detail\"], [data-testid=\"menu-option-description\"], [data-testid=\"hover-card-description\"]';",
-        "const agMetadataSelector = '[data-testid=\"customizations-marketplace\"], [data-testid=\"plugin-detail\"], [data-testid=\"menu-option-description\"], [data-testid=\"hover-card-description\"], [data-testid*=\"customization\"], [role=\"dialog\"]';"
-    );
-    engine = replaceAnchor(engine, `function agMatchSplitUiText(element) {
-    const automationEmpty = element.matches('[data-testid="sidecar-list-empty"] p, p[data-testid="sidecar-list-empty"]');
-    const accountPlan = element.matches('div.font-medium');
-    if (!automationEmpty && !accountPlan) return null;
-    const children = [...element.childNodes].filter(node => node.nodeType !== Node.COMMENT_NODE);
-    if (children.length < 2 || children.some(node => node.nodeType !== Node.TEXT_NODE)) return null;
-    const texts = children.map(node => ({ node, source: agSourceText(node) }));
-    const source = agNormalizeInline(texts.map(entry => entry.source).join(''));
-    if (automationEmpty ? !/^No automations(?: yet$| match )/i.test(source) : !/^Your plan[: ]/i.test(source)) return null;
-    const output = translateString(source, element);
-    if (output === source) return null;
-    return { groups: [texts], slots: [], segments: [output] };
-}`, `function agMatchSplitUiText(element) {
-    const automationEmpty = element.matches('[data-testid="sidecar-list-empty"] p, p[data-testid="sidecar-list-empty"]');
-    const accountPlan = element.matches('div.font-medium');
-    const contextUsage = element.matches('[data-testid="context-usage-panel"] span');
-    const genericSplit = !automationEmpty && !accountPlan && !contextUsage && element.matches('span, button, [role="option"], p, div');
-    if (!automationEmpty && !accountPlan && !contextUsage && !genericSplit) return null;
-    const children = [...element.childNodes].filter(node => node.nodeType !== Node.COMMENT_NODE);
-    if (children.length < 2 || children.some(node => node.nodeType !== Node.TEXT_NODE)) return null;
-    const texts = children.map(node => ({ node, source: agSourceText(node) }));
-    const source = agNormalizeInline(texts.map(entry => entry.source).join(''));
-    if (!source || source.length > 180) return null;
-    if (automationEmpty) {
-        if (!/^No automations(?: yet$| match )/i.test(source)) return null;
-    } else if (accountPlan) {
-        if (!/^Your plan[: ]/i.test(source)) return null;
-    } else if (genericSplit) {
-        if (!agLookup(source) && !agMatchPattern(source)) return null;
-    }
-    const output = translateString(source, element);
-    if (output === source) return null;
-    return { groups: [texts], slots: [], segments: [output] };
-}`);
-    engine = replaceAnchor(engine, 'agNormalizeInline(node.textContent) !== agNormalizeInline(translateString(spec.text))', 'agNormalizeInline(node.textContent) !== agNormalizeInline(translateString(spec.text, node))');
-    engine = replaceAnchor(engine, `        if (slot.spec.text) {
-            const translated = translateString(slot.spec.text);
-            slot.texts.forEach((entry, index) => {
-                agWriteText(entry.node, entry.source, index === 0 ? translated : '');
-                texts.push(entry.node);
-            });
-        } else {
-            agInlineLiteralSlots.add(slot.node);
-        }`, `        if (slot.spec.text) {
-            const translated = translateString(slot.spec.text, slot.node);
-            slot.texts.forEach((entry, index) => {
-                agWriteText(entry.node, entry.source, index === 0 ? translated : '');
-                texts.push(entry.node);
-            });
-        } else if (slot.spec.translate && slot.texts.length) {
-            const rawSlot = agNormalizeInline(slot.texts.map(entry => entry.source).join(''));
-            const translated = translateString(rawSlot, slot.node);
-            if (translated !== rawSlot) {
-                slot.texts.forEach((entry, index) => {
-                    agWriteText(entry.node, entry.source, index === 0 ? translated : '');
-                    texts.push(entry.node);
-                });
-            } else {
-                agInlineLiteralSlots.add(slot.node);
+function extractPatternRequiredLiteral(pat) {
+    const s = pat.replace(/^\^/, '').replace(/\$$/, '');
+    let depth = 0;
+    const tokens = [];
+    let cur = '';
+    for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (ch === '\\') {
+            const next = s[i + 1];
+            i++;
+            if (next && /[.\-+()?*[\]{}|^$\\/]/.test(next)) {
+                if (depth === 0) cur += next;
+            } else if (depth === 0 && cur.length) {
+                tokens.push(cur);
+                cur = '';
             }
-        } else {
-            agInlineLiteralSlots.add(slot.node);
-        }`);
-    engine = replaceAnchor(engine, `function isSentenceWithIndependentLink(before, after) {
-    if (before.nodeType !== Node.TEXT_NODE || after.nodeType !== Node.ELEMENT_NODE || after.tagName !== 'A') {
-        return false;
-    }
-    const sentence = (before.nodeValue || '').trim().replace(/\\s+/g, ' ');
-    const label = (after.textContent || '').trim().replace(/\\s+/g, ' ');
-    return agCompleteSentences.has(sentence) && Boolean(agLookup(label) || agTranslatedLabels.has(label));
-}`, `function isSentenceWithIndependentLink(before, after) {
-    if (before.nodeType !== Node.TEXT_NODE || after.nodeType !== Node.ELEMENT_NODE || !after.matches('a,button,[role="link"]')) {
-        return false;
-    }
-    const sentence = (before.nodeValue || '').trim().replace(/\\s+/g, ' ');
-    const label = (after.textContent || '').trim().replace(/\\s+/g, ' ');
-    return (agCompleteSentences.has(sentence) || (/[.!?。！？]$/.test(sentence) && Boolean(agMatchPattern(sentence)))) &&
-        Boolean(agLookup(label) || agTranslatedLabels.has(label));
-}`);
-    engine = replaceAnchor(engine, "if (sibling.matches('[aria-hidden=\"true\"], svg')) {", "if (sibling.matches('[aria-hidden=\"true\"], svg, .google-symbols, .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons, .codicon')) {");
-    engine = replaceAnchor(engine, `        if (hasInlineSiblingText(current, 'previousSibling') || hasInlineSiblingText(current, 'nextSibling')) {
-            return true;
+            continue;
         }
-        if ((display !== 'inline' && display !== 'contents') || parent.matches(agControlSelector)) {
-            return false;
-        }`, `        if ((display !== 'inline' && display !== 'contents') || parent.matches(agControlSelector) || parent.matches('a')) {
-            return false;
+        if (ch === '(') {
+            if (depth === 0 && cur.length) { tokens.push(cur); cur = ''; }
+            depth++;
+            continue;
         }
-        if (hasInlineSiblingText(current, 'previousSibling') || hasInlineSiblingText(current, 'nextSibling')) {
-            return true;
-        }`);
-    engine = replaceAnchor(engine, 'function translateString(value) {', `function agContextualFreeCapacityLabel(value, element) {
-    if (typeof value !== 'string') return null;
-    const original = value.trim();
-    if (!/^(?:Free|Free capacity)$/i.test(original)) return null;
-    let node = element?.nodeType === 1 ? element : element?.parentElement;
-    for (let depth = 0; node && depth < 10; depth++, node = node.parentElement) {
-        const text = String(node.innerText || node.textContent || '').replace(/\\s+/g, ' ').trim();
-        if (text.length > 1800) break;
-        const isContextWindow = /(?:context window|контекстное окно)/i.test(text);
-        const hasUsageBreakdown = /(?:instructions and tools|conversation|tokens?|инструкции и инструменты|диалог|токен)/i.test(text);
-        if (isContextWindow && hasUsageBreakdown) return /^Free capacity$/i.test(original) ? 'Свободный объём' : 'Свободно';
+        if (ch === ')') {
+            depth--;
+            continue;
+        }
+        if (ch === '[' && depth === 0) {
+            if (cur.length) { tokens.push(cur); cur = ''; }
+            while (i < s.length && s[i] !== ']') { if (s[i] === '\\') i++; i++; }
+            continue;
+        }
+        if (depth === 0) {
+            if (ch === '|') return '';
+            if (ch === '?' || ch === '*') {
+                cur = cur.slice(0, -1);
+                if (cur.length) { tokens.push(cur); cur = ''; }
+            } else if (ch === '.' || ch === '+') {
+                if (cur.length) { tokens.push(cur); cur = ''; }
+            } else {
+                cur += ch;
+            }
+        }
     }
-    return null;
+    if (depth === 0 && cur.length) tokens.push(cur);
+    const good = tokens.map(t => t.trim()).filter(t => t.length >= 2 && /[A-Za-z0-9]/.test(t));
+    good.sort((a, b) => b.length - a.length);
+    return (good[0] || '').toLowerCase();
 }
 
-function agContextualContextNumber(value, element) {
-    if (typeof value !== 'string') return null;
-    const dd = element?.closest?.('[data-testid="context-usage-panel"] dd');
-    if (!dd) return null;
-    const m = /^(\\d+(?:[.,]\\d+)?)([KMB])$/i.exec(value.trim());
-    if (!m) return null;
-    const num = m[1].replace('.', ',');
-    const unit = agValueMaps.contextUnit240?.[m[2].toLowerCase()] ?? m[2];
-    return num + ' ' + unit;
-}
-
-function agModelBadgeLabel(value, element) {
-    if (typeof value !== 'string') return null;
-    const badge = /^new(?:\\s*(ⓘ))?$/i.exec(value.trim());
-    if (!badge || !element?.closest('.rounded-full') ||
-        !element.closest('[data-testid="model-selector-panel"]')) return null;
-    return badge[1] ? 'Выбрать ⓘ' : 'Выбрать';
-}
-
-const agEffortLabels = {
-    minimal: 'Минимальный', low: 'Низкий', medium: 'Средний', high: 'Высокий',
-    extra: 'Экстра', 'extra high': 'Экстра', xhigh: 'Экстра', max: 'Максимальный',
-    maximum: 'Максимальный',
-};
-const agEffortContexts = [
-    '[data-testid="model-selector-trigger"]',
-    '[data-testid="model-selector-row-label-text"]',
-    '[data-testid="model-selector-orchestrator-model"]',
-    '[data-testid="orchestrator-picker-row"]',
-    '[data-testid="orchestrator-picker-effort"]',
-    '[data-testid="model-selector-effort-option"]',
-    '[id^="orchestrator-picker-value-"]',
-    '[aria-label^="Select model, current:"]',
-    '[aria-label^="Model:"]',
-].join(',');
-const agEffortControlSelector = 'button,[role="button"],[role="option"],[role="menuitem"],[role="menuitemradio"],[role="combobox"],[aria-haspopup],[tabindex="0"]';
-const agModelControlNames = /\\b(?:Gemini|Claude|GPT|Grok|DeepSeek|Llama|Qwen|Orchestrator)\\b/i;
-const agEffortLabelPattern = /(^|[\\s(])(extra(?:[ -]+high)?|xhigh|maximum|max|minimal|medium|high|low)(?:[ \\t]+thinking)?(?=\\)?(?:[ \\t]*(?:·|,|$)))/i;
-const agStandaloneThinkingPattern = /\\(Thinking\\)/i;
-
-function agContextualModelLabel(value, element) {
-    const badge = agModelBadgeLabel(value, element);
-    if (badge) return badge;
-    if (typeof value !== 'string') return null;
-    const original = value.trim();
-    const customModelName = Boolean(element?.closest('[data-testid="model-selector-custom-item"]'));
-    const knownContext = customModelName ? null : element?.closest(agEffortContexts);
-    const control = customModelName ? null : element?.closest(agEffortControlSelector);
-    const controlText = String(control?.innerText || control?.textContent || '').replace(/\\s+/g, ' ').trim();
-    const modelSelector = element?.closest('[data-testid^="model-selector-"]:not([data-testid="model-selector-panel"]):not([data-testid="model-selector-custom-item"])');
-    const selectorText = String(modelSelector?.innerText || modelSelector?.textContent || '').replace(/\\s+/g, ' ').trim();
-    const isModelContext = Boolean(knownContext) || Boolean(control && agModelControlNames.test(controlText) &&
-        (agEffortLabelPattern.test(original) || agStandaloneThinkingPattern.test(original) || agEffortLabelPattern.test(controlText)));
-    const modelSelectorContext = Boolean(modelSelector && agModelControlNames.test(selectorText) &&
-        (agEffortLabelPattern.test(original) || agStandaloneThinkingPattern.test(original) || agEffortLabelPattern.test(selectorText)));
-    if (!isModelContext && !modelSelectorContext) return null;
-    const hasModelPrefix = /^(?:Select model, current:|Model:)\\s*/i.test(original);
-    if (agLookup(original) && !agEffortLabelPattern.test(original) && !agStandaloneThinkingPattern.test(original) && !hasModelPrefix &&
-        !/^Orchestrator$/i.test(original)) return null;
-    let localized = original.replace(
-        /(^|[\\s(])(extra(?:[ -]+high)?|xhigh|maximum|max|minimal|medium|high|low)(?:[ \\t]+thinking)?(?=\\)?(?:[ \\t]*(?:·|,|$)))/gi,
-        (whole, prefix, level) => prefix + (agEffortLabels[level.toLowerCase().replace(/[ -]+/g, ' ')] ?? level),
-    ).replace(/\\(Thinking\\)/gi, '(с рассуждениями)')
-     .replace(/^(Select model, current:\\s*|Model:\\s*)?Orchestrator(?=\\s*(?:·|$|\\())/i, '$1Оркестратор');
-    localized = localized.replace(/^Select model, current: /i, 'Выбрать модель, текущая: ')
-        .replace(/^Model: /i, 'Модель: ');
-    return localized === original ? null : localized;
-}
-
-const agStepPillContextSelector = [
-    '[data-testid="tool-group-collapsible"]',
-    '[data-testid="ephemeral-tool-status"]',
-    '[data-testid="live-status-row"]',
-    '[data-testid="system-message-row"]',
-    '[data-testid="browser-subagent-incoming-message-row"]',
-    '[data-testid="computer-subagent-incoming-message-row"]',
-    '[data-testid="subagent-group-collapsible"]',
-    '[data-testid="worked-for-collapsible"]',
-    '[data-testid="progress-updates-collapsible"]',
-].join(',');
-const agStepActionContextSelector = agStepPillContextSelector + ', [data-testid$="-step"] button, [data-step-index] button, [data-step-index] .truncate';
-
-function agContextualStepPill(value, element) {
-    if (typeof value !== 'string') return null;
-    const trimmed = value.trim();
-    if (!trimmed || trimmed.length > 260) return null;
-    if (element?.closest?.('[data-testid="image-gen-delight-msg-tag"]') && /^image-generator$/i.test(trimmed)) {
-        return 'генератор изображений';
-    }
-    if (!element?.closest?.(agStepActionContextSelector)) return null;
-    const exactMap = {
-        finished: 'завершено',
-        Reading: 'Чтение',
-        Read: 'Прочитано',
-        Listing: 'Список',
-        Listed: 'Получен список',
-        Editing: 'Изменение',
-        Edited: 'Изменено',
-        Running: 'Выполнение',
-        Ran: 'Выполнено',
-        Searching: 'Поиск',
-        Searched: 'Выполнен поиск',
-        Exploring: 'Исследование',
-        Explored: 'Исследовано',
-        Finding: 'Поиск',
-        Found: 'Найдено',
-        Checking: 'Проверка',
-        Checked: 'Проверено',
-        Creating: 'Создание',
-        Created: 'Создано',
-        Deleting: 'Удаление',
-        Deleted: 'Удалено',
-        Updating: 'Обновление',
-        Updated: 'Обновлено',
-        Opening: 'Открытие',
-        Opened: 'Открыто',
-        Viewing: 'Просмотр',
-        Viewed: 'Просмотрено',
-        Calling: 'Вызов',
-        Called: 'Вызвано',
-        Invoking: 'Запуск',
-        Invoked: 'Запущено',
+function compilePatternDispatch(patterns) {
+    const lead = Object.create(null);
+    const digit = [];
+    const generic = [];
+    const addLead = (word, idx) => {
+        const key = word.toLowerCase();
+        (lead[key] || (lead[key] = [])).push(idx);
     };
-    if (Object.prototype.hasOwnProperty.call(exactMap, trimmed)) return exactMap[trimmed];
-    if (agLookup(trimmed)) return null;
-    let m;
-    if ((m = /^Found\\s+(\\d+)\\s+subagents?$/i.exec(trimmed))) {
-        const cat = agPluralSelector(Number(m[1]));
-        const noun = cat === 'one' ? 'субагент' : (cat === 'few' ? 'субагента' : 'субагентов');
-        return 'Найдено ' + m[1] + ' ' + noun;
+    for (let idx = 0; idx < patterns.length; idx++) {
+        const p = patterns[idx];
+        const s = p.pattern;
+        const body = s.startsWith('^') ? s.slice(1) : s;
+        let m;
+        if (p.id === 'stepSummaryCompound242') {
+            for (const w of ['explored', 'exploring', 'ran', 'running', 'edited', 'editing']) addLead(w, idx);
+        } else if ((m = /^([A-Za-z]{2,})(?:\\s|[^?*A-Za-z({]|$)/.exec(body)) || (m = /^([A-Za-z]{2,})(?=['-])/.exec(body))) {
+            addLead(m[1], idx);
+        } else if ((m = /^\((?:\?:)?([A-Za-z]+(?:\|[A-Za-z ]+)+)\)/.exec(body))) {
+            const seen = new Set();
+            for (const alt of m[1].split('|')) {
+                const wm = /^([A-Za-z]+)/.exec(alt.trim());
+                if (wm) {
+                    const lw = wm[1].toLowerCase();
+                    if (!seen.has(lw)) {
+                        seen.add(lw);
+                        addLead(lw, idx);
+                    }
+                }
+            }
+        } else if (/^(?:\\d|\[\\d|\\+|\\\.|\\\[|<|[·•]|\\\(\\d|\(\[\\d|\(\\d)/.test(body) ||
+                   p.id === 'stepPlanChip240' || p.id === 'expiresIn240' || p.id === 'customizationBudgetSuffix') {
+            digit.push(idx);
+        } else {
+            const req = extractPatternRequiredLiteral(s);
+            if (!req) throw new Error(`Pattern ${p.id} could not be AOT-indexed: ${s}`);
+            generic.push([idx, req]);
+        }
     }
-    if ((m = /^Found\\s+(\\d+\\s+.+)$/.exec(trimmed))) return 'Найдено ' + m[1];
-    if ((m = /^Found\\s+(.+)$/.exec(trimmed))) return 'Найдено: ' + m[1];
-    if ((m = /^Finding\\s+(.+)$/.exec(trimmed))) return 'Поиск: ' + m[1];
-    if ((m = /^Reading\\s+(.+)$/.exec(trimmed))) return 'Чтение: ' + m[1];
-    if ((m = /^Editing\\s+(.+)$/.exec(trimmed))) return 'Изменение: ' + m[1];
-    if ((m = /^Listing\\s+(.+)$/.exec(trimmed))) return 'Список: ' + m[1];
-    if ((m = /^Searching\\s+(.+)$/.exec(trimmed))) return 'Поиск: ' + m[1];
-    if ((m = /^Running\\s+(.+)$/.exec(trimmed))) return 'Выполнение: ' + m[1];
-    if ((m = /^(Messaging|Messaged|Rejected|Canceled|Interrupted)\\s+(.+)$/.exec(trimmed))) {
-        const verbMap = {
-            Messaging: 'Отправка сообщения: ',
-            Messaged: 'Отправлено: ',
-            Rejected: 'Отклонено: ',
-            Canceled: 'Отменено: ',
-            Interrupted: 'Прервано: ',
-        };
-        return (verbMap[m[1]] || '') + m[2];
-    }
-    if ((m = /^(.+?)\\s+finished$/i.exec(trimmed))) return m[1] + ' — завершено';
-    return null;
+    return { lead, digit, generic };
 }
 
-const agScheduleWeekdayShort = {
-    monday: 'Пн', 'понедельник': 'Пн',
-    tuesday: 'Вт', 'вторник': 'Вт',
-    wednesday: 'Ср', 'среда': 'Ср',
-    thursday: 'Чт', 'четверг': 'Чт',
-    friday: 'Пт', 'пятница': 'Пт',
-    saturday: 'Сб', 'суббота': 'Сб',
-    sunday: 'Вс', 'воскресенье': 'Вс',
-};
+    locale.patternIndex = compilePatternDispatch(locale.patterns);
 
-function agContextualAutomationSchedule(value, element) {
-    if (typeof value !== 'string') return null;
-    const trimmed = value.trim();
-    if (!trimmed) return null;
-    if (!element?.closest?.('[data-testid="automation-schedule-editor"], [data-testid^="schedule-time"], [data-testid^="schedule-day-of-month"], [data-testid="schedule-custom"]')) {
-        return null;
-    }
-    if (trimmed === 'on') return 'по';
-    if (trimmed === 'on the') return 'числа';
-    if (trimmed === 'at') return 'в';
-    let m;
-    if ((m = /^Keep:\\s*(.+)$/.exec(trimmed))) return 'Оставить: ' + m[1];
-    if ((m = /^(\\d+)(?:st|nd|rd|th)$/i.exec(trimmed))) return m[1] + '-го';
-    if ((m = /^(\\d{1,2}):(\\d{2})\\s*(AM|PM)$/i.exec(trimmed))) {
-        let hh = Number(m[1]) % 12;
-        if (m[3].toUpperCase() === 'PM') hh += 12;
-        return String(hh).padStart(2, '0') + ':' + m[2];
-    }
-    if (/^[MTWFS]$/i.test(trimmed)) {
-        const btn = element?.closest?.('button');
-        const aria = String(btn?.getAttribute?.('aria-label') || '').trim().toLowerCase();
-        if (agScheduleWeekdayShort[aria]) return agScheduleWeekdayShort[aria];
-    }
-    return null;
-}
-
-function agFormatAttachmentCount(nStr, kind) {
-    const n = Number(nStr);
-    const cat = Number.isFinite(n) ? agPluralSelector(n) : 'other';
-    if (kind === 'image') return nStr + (cat === 'one' ? ' вложенное изображение' : (cat === 'few' ? ' вложенных изображения' : ' вложенных изображений'));
-    if (kind === 'video') return nStr + (cat === 'one' ? ' видеовложение' : (cat === 'few' ? ' видеовложения' : ' видеовложений'));
-    return nStr + (cat === 'one' ? ' аудиовложение' : (cat === 'few' ? ' аудиовложения' : ' аудиовложений'));
-}
-
-function agContextualNavigatorCard(value, element) {
-    if (typeof value !== 'string') return null;
-    const trimmed = value.trim();
-    if (!trimmed || !element?.closest?.('[data-testid="conversation-navigator-card"], [data-testid="conversation-navigator-group-card"]')) {
-        return null;
-    }
-    let changed = false;
-    const replaced = trimmed.replace(/\\((\\d+)\\s+(image|video|audio)\\s+attachments?\\)/gi, (_, n, kind) => {
-        changed = true;
-        return '(' + agFormatAttachmentCount(n, kind.toLowerCase()) + ')';
-    });
-    if (changed) return replaced;
-    const exact = /^(\\d+)\\s+(image|video|audio)\\s+attachments?$/i.exec(trimmed);
-    if (exact) return agFormatAttachmentCount(exact[1], exact[2].toLowerCase());
-    return null;
-}
-
-function translateString(value, element) {
-    const capacity = agContextualFreeCapacityLabel(value, element);
-    if (capacity) return agSpliceLiteral(value, value.trim(), capacity);
-    const contextNum = agContextualContextNumber(value, element);
-    if (contextNum) return agSpliceLiteral(value, value.trim(), contextNum);
-    const sched = agContextualAutomationSchedule(value, element);
-    if (sched) return agSpliceLiteral(value, value.trim(), sched);
-    const navCard = agContextualNavigatorCard(value, element);
-    if (navCard) return agSpliceLiteral(value, value.trim(), navCard);
-    const stepPill = agContextualStepPill(value, element);
-    if (stepPill) return agSpliceLiteral(value, value.trim(), stepPill);
-    const localized = agContextualModelLabel(value, element);
-    if (localized) return agSpliceLiteral(value, value.trim(), localized);`);
-    engine = replaceAnchor(engine, '    if (!trimmed || !hasTranslation(trimmed)) {', `    if (agContextualFreeCapacityLabel(trimmed, parent) || agContextualContextNumber(trimmed, parent) || agContextualAutomationSchedule(trimmed, parent) || agContextualNavigatorCard(trimmed, parent) || agContextualModelLabel(trimmed, parent)) return true;
-    if (!trimmed || !(agContextualStepPill(trimmed, parent) || hasTranslation(agNormalizeInline(trimmed)) || agLookupMetadata(agNormalizeInline(trimmed), parent))) {`);
-    engine = replaceAnchor(engine, 'translateString(current);', 'translateString(current, element);');
-    engine = replaceAnchor(engine, '    const element = root;', `    const element = root;
-    if (element.matches('[data-testid="model-selector-orchestrator-model"]')) {
-        element.style.whiteSpace = 'normal';
-        element.style.textOverflow = 'clip';
-    }`);
-    engine = replaceAnchor(engine, 'translateString(root.nodeValue);', 'translateString(root.nodeValue, root.parentElement);');
-    engine = replaceAnchor(engine, 'translateString(node.nodeValue);', 'translateString(node.nodeValue, node.parentElement);');
-    engine = replaceAnchor(engine, '    if (split && agText.has(split.core)) {', '    if (split && (agLookup(agNormalizeInline(split.core)) || agMatchPattern(agNormalizeInline(split.core)))) {');
-    engine = replaceAnchor(engine, '        const translated = agText.get(split.core);', '        const splitCore = agNormalizeInline(split.core);\n        const translated = agLookup(splitCore) || (() => { const m = agMatchPattern(splitCore); return m ? agFormat(agSelectTemplate(m.rule, m.match), m.match, m.rule) : null; })();');
-    engine = replaceAnchor(engine, '    return !isSentenceFragment(node);', `    if (parent.closest(agControlSelector) && /^Worked for \\d+(?:\\.\\d+)?(?:ms|s|m|h|d|w|mo|y)$/.test(trimmed)) return true;
-    if (parent.closest('[role="tooltip"]') && (trimmed === 'Select Environment' || /^Models (?:within|in) this group:?$/i.test(trimmed))) return true;
-    if (trimmed === 'From settings' && parent.closest('[data-testid="permissions-default-tag"]')) return true;
-    if (parent.matches('[data-testid="image-gen-delight-msg-tag"]') && /^image-generator$/i.test(trimmed)) return true;
-    if (/^(?:Message|Error) from .*\\($/i.test(trimmed) && node.nextSibling?.nodeType === 1 && node.nextSibling.matches('[data-testid="image-gen-delight-msg-tag"]')) return true;
-    if (/^(?:Reading|Read|Editing|Edited|Listing|Listed|Searching|Searched|Running|Ran|Exploring|Explored|Finding|Found|Checking|Checked|Creating|Created|Deleting|Deleted|Updating|Updated|Opening|Opened|Viewing|Viewed|Calling|Called|Invoking|Invoked)\\s*$/i.test(trimmed) && node.nextSibling?.nodeType === 1 && parent.closest(agStepActionContextSelector)) return true;
-    return !isSentenceFragment(node);`);
-    engine = replaceAnchor(engine, `                if (mutation.removedNodes.length) {\n                    agTranslateInlineAncestors(mutation.target);\n                }`, `                if (mutation.removedNodes.length) {\n                    agTranslateInlineAncestors(mutation.target);\n                    translateNode(mutation.target);\n                }`);
+    let engine = fs.readFileSync(path.join(__dirname, 'upstream/engine.jsfrag'), 'utf8').replace(/\r\n/g, '\n');
     // Replace LOCALE_DATA_PLACEHOLDER LAST so dictionary text can never collide with code anchors
     engine = replaceAnchor(engine, 'LOCALE_DATA_PLACEHOLDER', JSON.stringify(locale));
 
-    const core = `(() => {\n'use strict';
-
-if ('noAsar' in process) process.noAsar = true;\nif (globalThis.__antigravityLocalRu) return;\nglobalThis.__antigravityLocalRu = true;\n${engine}\n})();`;
+    const core = `(() => {\n'use strict';\n\nif ('noAsar' in process) process.noAsar = true;\nif (globalThis.__antigravityLocalRu) return;\nglobalThis.__antigravityLocalRu = true;\n${engine}\n})();`;
     const changes = new Map();
     const put = (name, source) => {
         new vm.Script(source, {filename: name});
