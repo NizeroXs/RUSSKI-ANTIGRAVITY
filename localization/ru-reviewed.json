@@ -3416,5 +3416,18 @@
   "1 video attachment": "1 видеовложение",
   "1 audio attachment": "1 аудиовложение",
   "on the": "числа",
-  "Keep: ": "Оставить: "
+  "Keep: ": "Оставить: ",
+  "Available on paid plans. Not included with your current plan.": "Доступно на платных тарифах. Не входит в ваш текущий тариф.",
+  "Available on paid plans.": "Доступно на платных тарифах.",
+  "Available on paid plans": "Доступно на платных тарифах",
+  "Available on paid Google AI plans. Not included with your current plan.": "Доступно на платных тарифах Google AI. Не входит в ваш текущий тариф.",
+  "Available on paid Google AI plans.": "Доступно на платных тарифах Google AI.",
+  "Paid plan": "Платный тариф",
+  "Paid plans": "Платные тарифы",
+  "Free plan": "Бесплатный тариф",
+  "Not included with your current plan": "Не входит в ваш текущий тариф",
+  "Included with your current plan.": "Входит в ваш текущий тариф.",
+  "Included with your current plan": "Входит в ваш текущий тариф",
+  "Upgrade to a paid plan": "Перейти на платный тариф",
+  "Upgrade plan": "Улучшить тариф"
 }

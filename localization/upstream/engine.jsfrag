@@ -16,6 +16,10 @@ let agTextLower = null;
 let agTranslatedLabels = null;
 let agCompleteSentences = null;
 
+function agHasWs(s) {
+    return s.indexOf(' ') >= 0 || agMultiSpaceRe.test(s);
+}
+
 function agEnsureLowerMap() {
     if (agTextLower) return agTextLower;
     if (AG_LOCALE.textLower) {
@@ -24,12 +28,12 @@ function agEnsureLowerMap() {
     }
     const m = new Map();
     for (const [k, v] of agText) {
-        if (k.length < 5 || k.indexOf(' ') < 0) continue;
+        if (k.length < 5 || !agHasWs(k)) continue;
         const c0 = k.charCodeAt(0);
         const c1 = k.charCodeAt(k.length - 1);
-        const needNorm = c0 <= 32 || c1 <= 32 || k.indexOf('  ') >= 0 || k.indexOf('\n') >= 0 || k.indexOf('\t') >= 0 || k.indexOf('\r') >= 0;
+        const needNorm = c0 <= 32 || c1 <= 32 || agMultiSpaceRe.test(k);
         const lk = (needNorm ? k.trim().replace(/\s+/g, ' ') : k).toLowerCase();
-        if ((needNorm || lk !== k) && !m.has(lk)) m.set(lk, v);
+        m.set(lk, v);
     }
     agTextLower = m;
     return m;
@@ -44,10 +48,10 @@ function agEnsureSentenceSets() {
         labels.add(target);
         const sTrim = source.trim();
         if (endPunct.test(sTrim)) {
-            sentences.add(sTrim.indexOf('  ') >= 0 || /[\t\r\n]/.test(sTrim) ? sTrim.replace(/\s+/g, ' ') : sTrim);
+            sentences.add(agMultiSpaceRe.test(sTrim) ? sTrim.replace(/\s+/g, ' ') : sTrim);
             const tTrim = target.trim();
             if (endPunct.test(tTrim)) {
-                sentences.add(tTrim.indexOf('  ') >= 0 || /[\t\r\n]/.test(tTrim) ? tTrim.replace(/\s+/g, ' ') : tTrim);
+                sentences.add(agMultiSpaceRe.test(tTrim) ? tTrim.replace(/\s+/g, ' ') : tTrim);
             }
         }
     }
@@ -81,7 +85,7 @@ let agActiveDisplayCache = null;
 let agObserver = null;
 
 const agHasAsciiRe = /[A-Za-z]/;
-const agMultiSpaceRe = /[\t\r\n]|  /;
+const agMultiSpaceRe = /[\t\r\n\f\v\u00A0\u2000-\u200B\u202F\u3000]|  /;
 const agFirstWordRe = /^([A-Za-z]+)/;
 const agNow = typeof performance !== 'undefined' && performance.now ? () => performance.now() : () => Date.now();
 const agScheduleFrame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
@@ -107,11 +111,14 @@ function agWriteText(node, source, output) {
     }
 }
 
-function agHasInlineSlotAncestor(element, literalOnly = false) {
-    const slots = literalOnly ? agInlineLiteralSlots : agInlineSlots;
+function agHasInlineSlotAncestor(element, literalOnly = false, walkCtx = null) {
     for (let current = element; current; current = current.parentElement) {
-        if (slots.has(current)) {
-            return true;
+        if (literalOnly) {
+            const hasActive = agInlineLiteralSlots.has(current) && !(walkCtx && walkCtx.releasedLitSlots.has(current));
+            if (hasActive || (walkCtx && walkCtx.pendingInlineLitSlots.has(current))) return true;
+        } else {
+            const hasActive = agInlineSlots.has(current) && !(walkCtx && walkCtx.releasedSlots.has(current));
+            if (hasActive || (walkCtx && walkCtx.pendingInlineSlots.has(current))) return true;
         }
     }
     return false;
@@ -251,7 +258,7 @@ const agSkipSelector = [
 const agHardSkipTags = new Set(['SCRIPT', 'STYLE', 'SELECT', 'CODE', 'PRE', 'KBD', 'SAMP']);
 const agAttrSkipTags = new Set(['SCRIPT', 'STYLE']);
 const agControlSelector = 'button, input, textarea, select, [role="button"], [role="menuitem"], [role="option"], [role="tab"]';
-const agControlTags = new Set(['BUTTON', 'INPUT', 'TEXTAREA', 'SELECT', 'OPTION']);
+const agControlTags = new Set(['BUTTON', 'INPUT', 'TEXTAREA', 'SELECT']);
 const agControlRoles = new Set(['button', 'menuitem', 'option', 'tab']);
 const agSplitTags = new Set(['SPAN', 'BUTTON', 'P', 'DIV']);
 
@@ -297,6 +304,7 @@ const agSkipClasses = [
 ];
 
 function agMatchesContentFast(el) {
+    if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
     const tid = el.getAttribute('data-testid');
     if (tid && agContentTestIds.has(tid)) return true;
     if (el.getAttribute('translate') === 'no' || el.hasAttribute('data-line-number') || el.hasAttribute('data-print-root')) return true;
@@ -343,7 +351,7 @@ const agMetadataRows = (agReviewUi.metadataRows || []).length
 const agMetadataSelector = '[data-testid="customizations-marketplace"], [data-testid="plugin-detail"], [data-testid="menu-option-description"], [data-testid="hover-card-description"], [data-testid*="customization"], [role="dialog"]';
 
 function agLookupMetadata(source, element) {
-    if (!agMetadataRows.length || source.length < 26) return null;
+    if (!agMetadataRows.length || source.length < 25) return null;
     const ch0 = source.charCodeAt(0);
     const chLast = source.charCodeAt(source.length - 1);
     const left = ch0 === 8230 /* … */ || source.startsWith('...');
@@ -374,11 +382,12 @@ function agIsCommandLabel(element) {
 function agMatchSplitUiText(element) {
     const childNodes = element.childNodes;
     if (!childNodes || childNodes.length < 2 || element.childElementCount !== 0) return null;
-    const automationEmpty = element.matches('[data-testid="sidecar-list-empty"] p, p[data-testid="sidecar-list-empty"]');
-    const accountPlan = !automationEmpty && element.matches('div.font-medium');
-    const contextUsage = !automationEmpty && !accountPlan && element.matches('[data-testid="context-usage-panel"] span');
+    const tn = element.tagName;
+    const automationEmpty = tn === 'P' && element.matches('[data-testid="sidecar-list-empty"] p, p[data-testid="sidecar-list-empty"]');
+    const accountPlan = tn === 'DIV' && Boolean(element.classList && element.classList.contains('font-medium'));
+    const contextUsage = !automationEmpty && tn === 'SPAN' && Boolean(element.closest('[data-testid="context-usage-panel"]'));
     const genericSplit = !automationEmpty && !accountPlan && !contextUsage &&
-        (agSplitTags.has(element.tagName) || element.getAttribute('role') === 'option');
+        (agSplitTags.has(tn) || element.getAttribute('role') === 'option');
     if (!automationEmpty && !accountPlan && !contextUsage && !genericSplit) return null;
     const texts = [];
     let joined = '';
@@ -456,6 +465,54 @@ function agMatchInlineMessage(element, rule) {
     return { groups, slots, segments };
 }
 
+function agSplitSelectorList(sel) {
+    const parts = [];
+    let start = 0;
+    let paren = 0;
+    let bracket = 0;
+    let quote = 0;
+    for (let i = 0; i < sel.length; i++) {
+        const ch = sel.charCodeAt(i);
+        if (quote) {
+            if (ch === quote && sel.charCodeAt(i - 1) !== 92) quote = 0;
+            continue;
+        }
+        if (ch === 34 || ch === 39) { quote = ch; continue; }
+        if (ch === 91) { bracket++; continue; }
+        if (ch === 93) { if (bracket > 0) bracket--; continue; }
+        if (ch === 40) { paren++; continue; }
+        if (ch === 41) { if (paren > 0) paren--; continue; }
+        if (ch === 44 && paren === 0 && bracket === 0) {
+            const seg = sel.slice(start, i).trim();
+            if (seg) parts.push(seg);
+            start = i + 1;
+        }
+    }
+    const tail = sel.slice(start).trim();
+    if (tail) parts.push(tail);
+    return parts;
+}
+
+function agStripHasPseudo(s) {
+    let cur = s;
+    for (;;) {
+        const idx = cur.indexOf(':has(');
+        if (idx < 0) return cur;
+        let depth = 0;
+        let end = -1;
+        for (let i = idx + 4; i < cur.length; i++) {
+            const ch = cur.charCodeAt(i);
+            if (ch === 40) depth++;
+            else if (ch === 41) {
+                depth--;
+                if (depth === 0) { end = i + 1; break; }
+            }
+        }
+        if (end < 0) return cur;
+        cur = cur.slice(0, idx) + cur.slice(end);
+    }
+}
+
 // Group inline message rules by identical selector and guard with O(1) structural checks
 // before calling Chromium's :has() selector engine.
 function agBuildInlineGroups(rules) {
@@ -468,6 +525,7 @@ function agBuildInlineGroups(rules) {
             let childTagHint = null;
             let reqClass = null;
             let reqAnyClasses = null;
+            let reqTestId = null;
             let pureJsMatch = false;
             const sel = rule.selector;
             if (sel === 'span:has(>strong),span:has(>b),p:has(>strong),p:has(>b)') {
@@ -481,64 +539,64 @@ function agBuildInlineGroups(rules) {
             } else if (sel === '#step-ask > p') {
                 tagHint = new Set(['P']);
             } else {
-                const parts = sel.split(',');
+                const parts = agSplitSelectorList(sel);
                 const parsedTags = new Set();
+                const partClasses = [];
+                const partTids = [];
                 let allTagged = true;
+                let allHaveClass = true;
+                let allHaveTid = true;
+                let commonChild = null;
+                let childOk = true;
                 for (const p of parts) {
-                    const last = p.trim().split(/\s*>\s*/).pop() || '';
-                    const tm = /^([a-zA-Z0-9]+)/.exec(last);
+                    const plain = agStripHasPseudo(p).trim();
+                    const tail = (plain.split(/\s*>\s*/).pop() || '').split(/\s+/).pop() || '';
+                    const tm = /^([a-zA-Z0-9]+)/.exec(tail);
                     if (tm) parsedTags.add(tm[1].toUpperCase());
-                    else { allTagged = false; break; }
-                }
-                if (allTagged && parsedTags.size) tagHint = parsedTags;
-                if (parts.length === 1) {
-                    const lastPlain = parts[0].trim().replace(/:has\([^)]*\)/g, '');
-                    const tail = lastPlain.split(/\s*>\s*/).pop() || '';
+                    else allTagged = false;
+
                     const cm = /\.([a-zA-Z0-9_\\-]+)/.exec(tail);
-                    if (cm) reqClass = cm[1].replace(/\\/g, '');
-                    const hm = /:has\(\s*>\s*([a-zA-Z0-9]+)/.exec(parts[0]);
-                    if (hm) childTagHint = new Set([hm[1].toUpperCase()]);
-                } else {
-                    const partClasses = [];
-                    let allHaveClass = true;
-                    let commonChild = null;
-                    let childOk = true;
-                    for (const p of parts) {
-                        const lastPlain = p.trim().replace(/:has\([^)]*\)/g, '');
-                        const tail = lastPlain.split(/\s*>\s*/).pop() || '';
-                        const cm = /\.([a-zA-Z0-9_\\-]+)/.exec(tail);
-                        if (cm) partClasses.push(cm[1].replace(/\\/g, ''));
-                        else allHaveClass = false;
-                        if (childOk) {
-                            const hm = /:has\(\s*>\s*([a-zA-Z0-9]+)/.exec(p);
-                            if (!hm) { commonChild = null; childOk = false; }
-                            else {
-                                const ct = hm[1].toUpperCase();
-                                if (!commonChild) commonChild = ct;
-                                else if (commonChild !== ct) { commonChild = null; childOk = false; }
-                            }
+                    if (cm) partClasses.push(cm[1].replace(/\\/g, ''));
+                    else allHaveClass = false;
+
+                    const am = /\[data-testid="([^"]+)"\]/.exec(tail);
+                    if (am) partTids.push(am[1]);
+                    else allHaveTid = false;
+
+                    if (childOk) {
+                        const hm = /:has\(\s*>\s*([a-zA-Z0-9]+)/.exec(p);
+                        if (!hm) { commonChild = null; childOk = false; }
+                        else {
+                            const ct = hm[1].toUpperCase();
+                            if (!commonChild) commonChild = ct;
+                            else if (commonChild !== ct) { commonChild = null; childOk = false; }
                         }
                     }
-                    if (allHaveClass && partClasses.length) {
-                        const uniq = new Set(partClasses);
-                        if (uniq.size === 1) reqClass = partClasses[0];
-                        else reqAnyClasses = Array.from(uniq);
-                    }
-                    if (commonChild) childTagHint = new Set([commonChild]);
                 }
+                if (allTagged && parsedTags.size) tagHint = parsedTags;
+                if (allHaveTid && partTids.length === 1) reqTestId = partTids[0];
+                if (allHaveClass && partClasses.length) {
+                    const uniq = new Set(partClasses);
+                    if (uniq.size === 1) reqClass = partClasses[0];
+                    else reqAnyClasses = Array.from(uniq);
+                }
+                if (commonChild) childTagHint = new Set([commonChild]);
             }
-            g = { selector: sel, tagHint, childTagHint, reqClass, reqAnyClasses, pureJsMatch, isLinkActionHas: sel.indexOf('>[role="link"]') >= 0, rules: [] };
+            g = { selector: sel, tagHint, childTagHint, reqClass, reqAnyClasses, reqTestId, pureJsMatch, allowTextOnly: false, isLinkActionHas: sel.indexOf('>[role="link"]') >= 0, rules: [] };
             bySelector.set(rule.selector, g);
             groups.push(g);
         }
+        if (rule.slots && rule.slots.some(s => !s.selector)) g.allowTextOnly = true;
         g.rules.push(rule);
     }
     return groups;
 }
 const agInlineGroups = agBuildInlineGroups(agInlineMessages);
+const agInlineTextOnlyGroups = agInlineGroups.filter(g => g.allowTextOnly);
 
 function agElementMatchesGroup(element, g) {
     if (g.tagHint && !g.tagHint.has(element.tagName)) return false;
+    if (g.reqTestId && element.getAttribute('data-testid') !== g.reqTestId) return false;
     if (g.reqClass && (!element.classList || !element.classList.contains(g.reqClass))) return false;
     if (g.reqAnyClasses) {
         const cl = element.classList;
@@ -643,6 +701,30 @@ function agReleaseInlineMessage(element, restore) {
     agInlineContainers.delete(element);
 }
 
+function agCreateWalkCtx(attrWrites) {
+    return {
+        attrWrites,
+        pendingInlineTexts: new Set(),
+        pendingInlineSlots: new Set(),
+        pendingInlineLitSlots: new Set(),
+        releasedTexts: new Set(),
+        releasedSlots: new Set(),
+        releasedLitSlots: new Set(),
+    };
+}
+
+function agMarkOldInlineReleased(element, walkCtx) {
+    if (!walkCtx) return;
+    const prev = agInlineContainers.get(element);
+    if (!prev) return;
+    for (let i = 0; i < prev.texts.length; i++) walkCtx.releasedTexts.add(prev.texts[i]);
+    for (let i = 0; i < prev.slots.length; i++) {
+        const s = prev.slots[i];
+        walkCtx.releasedSlots.add(s);
+        walkCtx.releasedLitSlots.add(s);
+    }
+}
+
 function agApplyInlineMatch(element, match) {
     agReleaseInlineMessage(element, false);
     const texts = [];
@@ -655,25 +737,11 @@ function agApplyInlineMatch(element, match) {
     for (const slot of match.slots) {
         slots.push(slot.node);
         agInlineSlots.add(slot.node);
-        if (slot.spec.text) {
-            const translated = translateString(slot.spec.text, slot.node);
+        if (slot.resolved !== undefined && slot.resolved !== null) {
             slot.texts.forEach((entry, index) => {
-                agWriteText(entry.node, entry.source, index === 0 ? translated : '');
+                agWriteText(entry.node, entry.source, index === 0 ? slot.resolved : '');
                 texts.push(entry.node);
             });
-        } else if (slot.spec.translate && slot.texts.length) {
-            let rawSlot = '';
-            for (let t = 0; t < slot.texts.length; t++) rawSlot += slot.texts[t].source;
-            rawSlot = agNormalizeInline(rawSlot);
-            const translated = translateString(rawSlot, slot.node);
-            if (translated !== rawSlot) {
-                slot.texts.forEach((entry, index) => {
-                    agWriteText(entry.node, entry.source, index === 0 ? translated : '');
-                    texts.push(entry.node);
-                });
-            } else {
-                agInlineLiteralSlots.add(slot.node);
-            }
         } else {
             agInlineLiteralSlots.add(slot.node);
         }
@@ -681,8 +749,8 @@ function agApplyInlineMatch(element, match) {
     agInlineContainers.set(element, { texts, slots });
 }
 
-function agPlanInlineMatch(element, skipCheckDone) {
-    if (!skipCheckDone && isSkippableElement(element)) {
+function agPlanInlineMatch(element, skipCheckDone, walkCtx) {
+    if (!skipCheckDone && isSkippableElement(element, walkCtx)) {
         return null;
     }
     const childCount = element.childElementCount;
@@ -703,16 +771,70 @@ function agPlanInlineMatch(element, skipCheckDone) {
         }
         if (!match) match = agMatchHighlightedDescription(element);
     } else {
-        match = agMatchSplitUiText(element);
+        if (element.childNodes.length >= 2) {
+            for (let i = 0; i < agInlineTextOnlyGroups.length; i++) {
+                const g = agInlineTextOnlyGroups[i];
+                if (!agElementMatchesGroup(element, g)) continue;
+                for (let j = 0; j < g.rules.length; j++) {
+                    match = agMatchInlineMessage(element, g.rules[j]);
+                    if (match) break;
+                }
+                if (match) break;
+            }
+        }
+        if (!match) match = agMatchSplitUiText(element);
     }
     if (!match) {
-        return hasContainer ? { element, release: true } : null;
+        if (hasContainer) {
+            agMarkOldInlineReleased(element, walkCtx);
+            return { element, release: true };
+        }
+        return null;
+    }
+    // Pre-compute slot translations during read phase & populate walkCtx guards before descendants walk.
+    agMarkOldInlineReleased(element, walkCtx);
+    for (let s = 0; s < match.slots.length; s++) {
+        const slot = match.slots[s];
+        let resolved = null;
+        if (slot.spec.text) {
+            resolved = translateString(slot.spec.text, slot.node);
+        } else if (slot.spec.translate && slot.texts.length) {
+            let rawSlot = '';
+            for (let t = 0; t < slot.texts.length; t++) rawSlot += slot.texts[t].source;
+            rawSlot = agNormalizeInline(rawSlot);
+            const tr = translateString(rawSlot, slot.node);
+            if (tr !== rawSlot) resolved = tr;
+        }
+        slot.resolved = resolved;
+        if (walkCtx) {
+            walkCtx.releasedSlots.delete(slot.node);
+            walkCtx.pendingInlineSlots.add(slot.node);
+            if (resolved !== null) {
+                walkCtx.releasedLitSlots.delete(slot.node);
+                for (let t = 0; t < slot.texts.length; t++) {
+                    walkCtx.releasedTexts.delete(slot.texts[t].node);
+                    walkCtx.pendingInlineTexts.add(slot.texts[t].node);
+                }
+            } else {
+                walkCtx.releasedLitSlots.delete(slot.node);
+                walkCtx.pendingInlineLitSlots.add(slot.node);
+            }
+        }
+    }
+    if (walkCtx) {
+        for (let g = 0; g < match.groups.length; g++) {
+            const grp = match.groups[g];
+            for (let e = 0; e < grp.length; e++) {
+                walkCtx.releasedTexts.delete(grp[e].node);
+                walkCtx.pendingInlineTexts.add(grp[e].node);
+            }
+        }
     }
     return { element, match };
 }
 
 function agTranslateInlineMessage(element) {
-    const plan = agPlanInlineMatch(element, false);
+    const plan = agPlanInlineMatch(element, false, null);
     if (!plan) return false;
     if (plan.release) {
         agReleaseInlineMessage(element, true);
@@ -722,17 +844,17 @@ function agTranslateInlineMessage(element) {
     return true;
 }
 
-function agTranslateInlineAncestors(element, scannedSet, inlinePlans) {
+function agTranslateInlineAncestors(element, scannedSet, inlinePlans, walkCtx) {
     if (!element || element.isContentEditable || agHasContentAncestor(element)) {
         return;
     }
-    for (let current = element; current; current = current.parentElement) {
+    for (let current = element; current && current.nodeType === Node.ELEMENT_NODE; current = current.parentElement) {
         if (scannedSet) {
             if (scannedSet.has(current)) break;
             scannedSet.add(current);
         }
         if (inlinePlans) {
-            const plan = agPlanInlineMatch(current, false);
+            const plan = agPlanInlineMatch(current, false, walkCtx);
             if (plan) inlinePlans.push(plan);
         } else {
             agTranslateInlineMessage(current);
@@ -787,6 +909,26 @@ function agGetDisplay(el) {
     return getComputedStyle(el).display;
 }
 
+const agIconSkipClasses = [
+    'google-symbols',
+    'material-symbols-outlined',
+    'material-symbols-rounded',
+    'material-symbols-sharp',
+    'material-icons',
+    'codicon',
+];
+
+function agIsIgnoredInlineIcon(el) {
+    if (el.getAttribute('aria-hidden') === 'true' || el.tagName === 'svg' || el.tagName === 'SVG') return true;
+    const cl = el.classList;
+    if (cl) {
+        for (let i = 0; i < agIconSkipClasses.length; i++) {
+            if (cl.contains(agIconSkipClasses[i])) return true;
+        }
+    }
+    return false;
+}
+
 function hasInlineSiblingText(node, direction) {
     for (let sibling = node[direction]; sibling; sibling = sibling[direction]) {
         const before = direction === 'previousSibling' ? sibling : node;
@@ -802,8 +944,10 @@ function hasInlineSiblingText(node, direction) {
             }
             continue;
         }
-        if (sibling.nodeType === Node.ELEMENT_NODE &&
-            (sibling.getAttribute('aria-hidden') === 'true' || sibling.tagName === 'SVG' || agMatchesSkipSelf(sibling))) {
+        if (sibling.nodeType !== Node.ELEMENT_NODE) {
+            continue;
+        }
+        if (agIsIgnoredInlineIcon(sibling)) {
             continue;
         }
         const display = agGetDisplay(sibling);
@@ -960,13 +1104,8 @@ function agLookup(trimmed) {
         hit = agText.get(norm);
         if (hit !== undefined) return hit;
     }
-    if (norm.length >= 5 && norm.includes(' ')) {
-        const low = norm.toLowerCase();
-        if (low !== norm) {
-            hit = agText.get(low);
-            if (hit !== undefined) return hit;
-        }
-        return agEnsureLowerMap().get(low);
+    if (norm.length >= 5 && agHasWs(norm)) {
+        return agEnsureLowerMap().get(norm.toLowerCase());
     }
     return undefined;
 }
@@ -1058,19 +1197,38 @@ const agEffortLabelGlobal = /(^|[\s(])(extra(?:[ -]+high)?|xhigh|maximum|max|min
 const agStandaloneThinkingPattern = /\(Thinking\)/i;
 const agModelRelevantRe = /(?:^new(?:\s*ⓘ)?$|^Orchestrator\b|^(?:Select model, current:|Model:)\s*|\(Thinking\)|\b(?:extra(?:[ -]+high)?|xhigh|maximum|max|minimal|medium|high|low)\b)/i;
 
+// Collects text across sibling elements with space boundaries without .innerText (0 layout thrashing).
+function agSpacedText(el) {
+    if (!el) return '';
+    if (!el.childElementCount) return agNormalizeInline(el.textContent || '');
+    const parts = [];
+    const stack = [el];
+    while (stack.length > 0) {
+        const cur = stack.pop();
+        if (cur.nodeType === Node.TEXT_NODE) {
+            const t = agNormalizeInline(cur.nodeValue || '');
+            if (t) parts.push(t);
+        } else if (cur.nodeType === Node.ELEMENT_NODE) {
+            const ch = cur.childNodes;
+            for (let i = ch.length - 1; i >= 0; i--) stack.push(ch[i]);
+        }
+    }
+    return parts.join(' ');
+}
+
 function agContextualModelLabel(trimmed, element) {
     if (!agModelRelevantRe.test(trimmed)) return null;
     const badge = agModelBadgeLabel(trimmed, element);
     if (badge) return badge;
     if (!element) return null;
-    if (element.closest('[data-testid="model-selector-custom-item"]')) return null;
-    const knownContext = element.closest(agEffortContexts);
-    const control = knownContext ? null : element.closest(agEffortControlSelector);
-    const controlText = control ? agNormalizeInline(control.textContent || '') : '';
+    const customModelName = Boolean(element.closest('[data-testid="model-selector-custom-item"]'));
+    const knownContext = customModelName ? null : element.closest(agEffortContexts);
+    const control = (customModelName || knownContext) ? null : element.closest(agEffortControlSelector);
+    const controlText = control ? agSpacedText(control) : '';
     const modelSelector = (!knownContext && !(control && agModelControlNames.test(controlText)))
         ? element.closest('[data-testid^="model-selector-"]:not([data-testid="model-selector-panel"]):not([data-testid="model-selector-custom-item"])')
         : null;
-    const selectorText = modelSelector ? agNormalizeInline(modelSelector.textContent || '') : '';
+    const selectorText = modelSelector ? agSpacedText(modelSelector) : '';
     const isModelContext = Boolean(knownContext) || Boolean(control && agModelControlNames.test(controlText) &&
         (agEffortLabelPattern.test(trimmed) || agStandaloneThinkingPattern.test(trimmed) || agEffortLabelPattern.test(controlText)));
     const modelSelectorContext = Boolean(modelSelector && agModelControlNames.test(selectorText) &&
@@ -1302,27 +1460,36 @@ function translateString(value, element) {
 // ---------------------------------------------------------------------------
 // DOM traversal layer.
 // ---------------------------------------------------------------------------
-function isSkippableElement(element) {
+function isSkippableElement(element, walkCtx) {
     if (!element) return false;
     if (element.isContentEditable || isTooltipShortcutSpan(element)) return true;
     for (let c = element; c; c = c.parentElement) {
-        if (c.isContentEditable || agInlineSlots.has(c) || agMatchesSkipSelf(c)) return true;
+        if (c.isContentEditable || agMatchesSkipSelf(c)) return true;
+        if (walkCtx) {
+            if ((agInlineSlots.has(c) && !walkCtx.releasedSlots.has(c)) || walkCtx.pendingInlineSlots.has(c)) return true;
+        } else if (agInlineSlots.has(c)) {
+            return true;
+        }
     }
     return false;
 }
 
-function isSelfSkippable(element) {
-    return Boolean(element.isContentEditable || agInlineSlots.has(element) || agMatchesSkipSelf(element) || isTooltipShortcutSpan(element));
+function isSelfSkippable(element, walkCtx) {
+    if (element.isContentEditable || agMatchesSkipSelf(element) || isTooltipShortcutSpan(element)) return true;
+    if (walkCtx) {
+        return (agInlineSlots.has(element) && !walkCtx.releasedSlots.has(element)) || walkCtx.pendingInlineSlots.has(element);
+    }
+    return agInlineSlots.has(element);
 }
 
 const agWorkedForSkipRe = /^Worked for \d+(?:\.\d+)?(?:ms|s|m|h|d|w|mo|y)$/;
 const agModelsGroupSkipRe = /^Models (?:within|in) this group:?$/i;
-const agActionTrailingRe = /^(?:Reading|Read|Editing|Edited|Listing|Listed|Searching|Searched|Running|Ran|Exploring|Explored|Finding|Found|Checking|Checked|Creating|Created|Deleting|Deleted|Updating|Updated|Opening|Opened|Viewing|Viewed|Calling|Called|Invoking|Invoked)\s*$/;
+const agActionTrailingRe = /^(?:Reading|Read|Editing|Edited|Listing|Listed|Searching|Searched|Running|Ran|Exploring|Explored|Finding|Found|Checking|Checked|Creating|Created|Deleting|Deleted|Updating|Updated|Opening|Opened|Viewing|Viewed|Calling|Called|Invoking|Invoked)\s*$/i;
 const agImageMsgPrefixRe = /^(?:Message|Error) from .*\($/i;
 
-function agCheckNodeEligibility(node, parent, trimmed, inWalk, ctxForce) {
-    if (!inWalk && isSkippableElement(parent)) return false;
-    if (trimmed.length <= 35 && trimmed.indexOf(' ') < 0 && agIsCommandLabel(parent)) return false;
+function agCheckNodeEligibility(node, parent, trimmed, inWalk, ctxForce, walkCtx) {
+    if (!inWalk && isSkippableElement(parent, walkCtx)) return false;
+    if (agIsCommandLabel(parent)) return false;
     if (ctxForce) return true;
     if (agCompleteUiLabels.has(agNormalizeTrimmed(trimmed)) &&
         parent.closest('[data-testid="customizations-marketplace"], [data-testid="marketplace-footer"]')) {
@@ -1363,12 +1530,18 @@ function shouldTranslateTextNode(node) {
     if (!res) {
         return false;
     }
-    return agCheckNodeEligibility(node, parent, trimmed, false, res.ctxForce);
+    return agCheckNodeEligibility(node, parent, trimmed, false, res.ctxForce, null);
 }
 
 // Single-pass planner for TreeWalker/MutationObserver (computes translation ONCE, 0 duplicate scans).
-function agPlanTextNode(node, inWalk, textWrites) {
-    if (agInlineTextNodes.has(node) || agInlineSlots.has(node)) {
+function agPlanTextNode(node, inWalk, textWrites, walkCtx) {
+    if (walkCtx) {
+        if (walkCtx.pendingInlineTexts.has(node) || walkCtx.pendingInlineSlots.has(node)) return;
+        if ((agInlineTextNodes.has(node) && !walkCtx.releasedTexts.has(node)) ||
+            (agInlineSlots.has(node) && !walkCtx.releasedSlots.has(node))) {
+            return;
+        }
+    } else if (agInlineTextNodes.has(node) || agInlineSlots.has(node)) {
         return;
     }
     const raw = node.nodeValue;
@@ -1388,30 +1561,37 @@ function agPlanTextNode(node, inWalk, textWrites) {
     if (!res || res.output === raw) {
         return;
     }
-    if (!agCheckNodeEligibility(node, parent, raw.trim(), inWalk, res.ctxForce)) {
+    if (!agCheckNodeEligibility(node, parent, raw.trim(), inWalk, res.ctxForce, walkCtx)) {
         return;
     }
     textWrites.push({ node, source: raw, output: res.output });
 }
 
-function agPlanAttributes(element, attrWrites, inWalk) {
+function agPlanAttributes(element, attrWrites, inWalk, walkCtx) {
     if (element.nodeType !== Node.ELEMENT_NODE) return;
-    if (element.hasAttributes && !element.hasAttributes()) return;
     if (agAttrSkipTags.has(element.tagName)) return;
+
+    let outputs = agAttributeState.get(element);
+    if (element.hasAttributes && !element.hasAttributes()) {
+        if (outputs) agAttributeState.delete(element);
+        return;
+    }
 
     let checkedContext = false;
     let blocked = false;
-    let outputs = agAttributeState.get(element);
 
     for (let i = 0; i < agAttributeNames.length; i++) {
         const attr = agAttributeNames[i];
         const current = element.getAttribute(attr);
-        if (!current) continue;
+        if (!current) {
+            if (outputs) outputs.delete(attr);
+            continue;
+        }
         if (outputs?.get(attr) === current) continue;
 
         if (!checkedContext) {
             checkedContext = true;
-            if ((!inWalk && agHasContentAncestor(element)) || (inWalk && agMatchesContentFast(element)) || agHasInlineSlotAncestor(element, true)) {
+            if ((!inWalk && agHasContentAncestor(element)) || (inWalk && agMatchesContentFast(element)) || agHasInlineSlotAncestor(element, true, walkCtx)) {
                 blocked = true;
                 break;
             }
@@ -1461,9 +1641,6 @@ function agApplyPlans(inlineWrites, textWrites, attrWrites, styleWrites) {
         w.outputs.set(w.attr, w.next);
         w.element.setAttribute(w.attr, w.next);
     }
-    if (agObserver && typeof agObserver.takeRecords === 'function') {
-        agObserver.takeRecords();
-    }
 }
 
 const agPendingWalkers = [];
@@ -1482,34 +1659,38 @@ function agProcessWalkChunk(budgetMs) {
     try {
         while (agPendingWalkers.length > 0) {
             const job = agPendingWalkers[0];
+            if (!job.ctx) job.ctx = agCreateWalkCtx(attrWrites);
+            else job.ctx.attrWrites = attrWrites;
+            const walkCtx = job.ctx;
+
             if (!job.started) {
                 job.started = true;
-                agTranslateInlineAncestors(job.root.parentElement, scannedAncestors, inlineWrites);
-                if (isSkippableElement(job.root)) {
-                    agPlanAttributes(job.root, attrWrites, false);
+                agTranslateInlineAncestors(job.root.parentElement, scannedAncestors, inlineWrites, walkCtx);
+                if (isSkippableElement(job.root, walkCtx)) {
+                    agPlanAttributes(job.root, attrWrites, false, walkCtx);
                     agPendingWalkers.shift();
                     continue;
                 }
                 if (job.root.getAttribute?.('data-testid') === 'model-selector-orchestrator-model') {
                     styleWrites.push(job.root);
                 }
-                const rootInline = agPlanInlineMatch(job.root, true);
+                const rootInline = agPlanInlineMatch(job.root, true, walkCtx);
                 if (rootInline) inlineWrites.push(rootInline);
-                agPlanAttributes(job.root, attrWrites, true);
+                agPlanAttributes(job.root, attrWrites, true, walkCtx);
             }
             const walker = job.walker;
             let node = walker.nextNode();
             let count = 0;
             while (node) {
                 if (node.nodeType === Node.TEXT_NODE) {
-                    agPlanTextNode(node, true, textWrites);
+                    agPlanTextNode(node, true, textWrites, walkCtx);
                 } else {
                     if (node.getAttribute?.('data-testid') === 'model-selector-orchestrator-model') {
                         styleWrites.push(node);
                     }
-                    const inlinePlan = agPlanInlineMatch(node, true);
+                    const inlinePlan = agPlanInlineMatch(node, true, walkCtx);
                     if (inlinePlan) inlineWrites.push(inlinePlan);
-                    agPlanAttributes(node, attrWrites, true);
+                    agPlanAttributes(node, attrWrites, true, walkCtx);
                 }
                 if ((++count & 63) === 0 && budgetMs > 0 && (agNow() - start) >= budgetMs) {
                     break;
@@ -1535,95 +1716,97 @@ function agProcessWalkChunk(budgetMs) {
     }
 }
 
-function agCreateWalkJob(root, attrWrites) {
+function agCreateWalkJob(root, walkCtx) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
         acceptNode(node) {
-            if (node.nodeType === Node.ELEMENT_NODE && isSelfSkippable(node)) {
-                agPlanAttributes(node, attrWrites, true);
+            if (node.nodeType === Node.ELEMENT_NODE && isSelfSkippable(node, walkCtx)) {
+                agPlanAttributes(node, walkCtx.attrWrites, true, walkCtx);
                 return NodeFilter.FILTER_REJECT;
             }
             return NodeFilter.FILTER_ACCEPT;
         },
     });
-    return { root, walker, started: false };
+    return { root, walker, ctx: walkCtx, started: false };
 }
 
-function translateNode(root) {
-    if (!root) return;
+function agWalkRootPlanned(root, walkCtx, scannedAncestors, inlineWrites, textWrites, attrWrites, styleWrites, startMs) {
+    if (!root || root.isConnected === false) return;
     if (root.nodeType === Node.TEXT_NODE) {
-        const displayCache = new Map();
-        const inlineWrites = [];
-        const textWrites = [];
-        agActiveDisplayCache = displayCache;
-        try {
-            agTranslateInlineAncestors(root.parentElement, null, inlineWrites);
-            agPlanTextNode(root, false, textWrites);
-            agApplyPlans(inlineWrites, textWrites, [], []);
-        } finally {
-            agActiveDisplayCache = null;
-        }
+        agTranslateInlineAncestors(root.parentElement, scannedAncestors, inlineWrites, walkCtx);
+        agPlanTextNode(root, false, textWrites, walkCtx);
         return;
     }
     if (root.nodeType !== Node.ELEMENT_NODE) return;
 
+    agTranslateInlineAncestors(root.parentElement, scannedAncestors, inlineWrites, walkCtx);
+    if (isSkippableElement(root, walkCtx)) {
+        agPlanAttributes(root, attrWrites, false, walkCtx);
+        return;
+    }
+    if (root.getAttribute?.('data-testid') === 'model-selector-orchestrator-model') {
+        styleWrites.push(root);
+    }
+    const rootInline = agPlanInlineMatch(root, true, walkCtx);
+    if (rootInline) inlineWrites.push(rootInline);
+    agPlanAttributes(root, attrWrites, true, walkCtx);
+
+    const job = agCreateWalkJob(root, walkCtx);
+    const walker = job.walker;
+    let node = walker.nextNode();
+    let count = 0;
+    let rootYielded = false;
+    while (node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+            agPlanTextNode(node, true, textWrites, walkCtx);
+        } else {
+            if (node.getAttribute?.('data-testid') === 'model-selector-orchestrator-model') {
+                styleWrites.push(node);
+            }
+            const inlinePlan = agPlanInlineMatch(node, true, walkCtx);
+            if (inlinePlan) inlineWrites.push(inlinePlan);
+            agPlanAttributes(node, attrWrites, true, walkCtx);
+        }
+        if ((++count & 127) === 0 && (agNow() - startMs) >= 12) {
+            rootYielded = true;
+            break;
+        }
+        node = walker.nextNode();
+    }
+    if (rootYielded && node) {
+        job.started = true;
+        agPendingWalkers.push(job);
+    }
+}
+
+function translateNode(root) {
+    if (!root) return;
     const displayCache = new Map();
     const inlineWrites = [];
     const textWrites = [];
     const attrWrites = [];
     const styleWrites = [];
     const scannedAncestors = new Set();
+    const walkCtx = agCreateWalkCtx(attrWrites);
     agActiveDisplayCache = displayCache;
     try {
-        agTranslateInlineAncestors(root.parentElement, scannedAncestors, inlineWrites);
-        if (isSkippableElement(root)) {
-            agPlanAttributes(root, attrWrites, false);
-            agApplyPlans(inlineWrites, textWrites, attrWrites, styleWrites);
-            return;
-        }
-        if (root.getAttribute?.('data-testid') === 'model-selector-orchestrator-model') {
-            styleWrites.push(root);
-        }
-        const rootInline = agPlanInlineMatch(root, true);
-        if (rootInline) inlineWrites.push(rootInline);
-        agPlanAttributes(root, attrWrites, true);
-
-        const job = agCreateWalkJob(root, attrWrites);
-        const walker = job.walker;
-        const start = agNow();
-        let node = walker.nextNode();
-        let count = 0;
-        let yielded = false;
-        while (node) {
-            if (node.nodeType === Node.TEXT_NODE) {
-                agPlanTextNode(node, true, textWrites);
-            } else {
-                if (node.getAttribute?.('data-testid') === 'model-selector-orchestrator-model') {
-                    styleWrites.push(node);
-                }
-                const inlinePlan = agPlanInlineMatch(node, true);
-                if (inlinePlan) inlineWrites.push(inlinePlan);
-                agPlanAttributes(node, attrWrites, true);
-            }
-            if ((++count & 127) === 0 && (agNow() - start) >= 12) {
-                yielded = true;
-                break;
-            }
-            node = walker.nextNode();
-        }
+        agWalkRootPlanned(root, walkCtx, scannedAncestors, inlineWrites, textWrites, attrWrites, styleWrites, agNow());
         agApplyPlans(inlineWrites, textWrites, attrWrites, styleWrites);
-        if (yielded) {
-            job.started = true;
-            agPendingWalkers.push(job);
-            if (agWalkerRafId === null) {
-                agWalkerRafId = agScheduleFrame(() => {
-                    agWalkerRafId = null;
-                    agProcessWalkChunk(8);
-                });
-            }
+        if (agPendingWalkers.length > 0 && agWalkerRafId === null) {
+            agWalkerRafId = agScheduleFrame(() => {
+                agWalkerRafId = null;
+                agProcessWalkChunk(8);
+            });
         }
     } finally {
         agActiveDisplayCache = null;
     }
+}
+
+function agHasAnyAncestorIn(node, setA, setB) {
+    for (let p = node.parentElement; p; p = p.parentElement) {
+        if ((setA && setA.has(p)) || (setB && setB.has(p))) return true;
+    }
+    return false;
 }
 
 function installLocalePatch() {
@@ -1659,11 +1842,15 @@ function installLocalePatch() {
         // Prune added nodes whose ancestor is already in addedRoots
         if (addedRoots.size > 1) {
             for (const node of [...addedRoots]) {
-                for (let p = node.parentElement; p; p = p.parentElement) {
-                    if (addedRoots.has(p)) {
-                        addedRoots.delete(node);
-                        break;
-                    }
+                if (agHasAnyAncestorIn(node, addedRoots, null)) addedRoots.delete(node);
+            }
+        }
+
+        // Prune removedTargets already covered by addedRoots or an ancestor in removedTargets
+        if (removedTargets.size > 0) {
+            for (const target of [...removedTargets]) {
+                if (addedRoots.has(target) || agHasAnyAncestorIn(target, addedRoots, removedTargets)) {
+                    removedTargets.delete(target);
                 }
             }
         }
@@ -1674,81 +1861,31 @@ function installLocalePatch() {
         const attrWrites = [];
         const styleWrites = [];
         const scannedAncestors = new Set();
+        const walkCtx = agCreateWalkCtx(attrWrites);
         agActiveDisplayCache = displayCache;
 
         try {
             const start = agNow();
-            let yielded = false;
 
             for (const target of removedTargets) {
-                if (addedRoots.has(target)) continue;
-                agTranslateInlineAncestors(target, scannedAncestors, inlineWrites);
-                if (target.nodeType === Node.ELEMENT_NODE && !isSkippableElement(target)) {
-                    const ch = target.childNodes;
-                    for (let c = 0, clen = ch.length; c < clen; c++) {
-                        if (ch[c].nodeType === Node.TEXT_NODE) {
-                            agPlanTextNode(ch[c], true, textWrites);
-                        }
-                    }
-                }
+                agWalkRootPlanned(target, walkCtx, scannedAncestors, inlineWrites, textWrites, attrWrites, styleWrites, start);
             }
 
             for (const node of charNodes) {
                 if (!node.isConnected) continue;
-                agTranslateInlineAncestors(node.parentElement, scannedAncestors, inlineWrites);
-                agPlanTextNode(node, false, textWrites);
+                if (addedRoots.has(node) || removedTargets.has(node) || agHasAnyAncestorIn(node, addedRoots, removedTargets)) continue;
+                agTranslateInlineAncestors(node.parentElement, scannedAncestors, inlineWrites, walkCtx);
+                agPlanTextNode(node, false, textWrites, walkCtx);
             }
 
             for (const el of attrEls) {
-                if (!el.isConnected || addedRoots.has(el)) continue;
-                agPlanAttributes(el, attrWrites, false);
+                if (!el.isConnected) continue;
+                if (addedRoots.has(el) || removedTargets.has(el) || agHasAnyAncestorIn(el, addedRoots, removedTargets)) continue;
+                agPlanAttributes(el, attrWrites, false, walkCtx);
             }
 
             for (const root of addedRoots) {
-                if (!root.isConnected) continue;
-                if (root.nodeType === Node.TEXT_NODE) {
-                    agTranslateInlineAncestors(root.parentElement, scannedAncestors, inlineWrites);
-                    agPlanTextNode(root, false, textWrites);
-                    continue;
-                }
-                if (root.nodeType !== Node.ELEMENT_NODE) continue;
-                agTranslateInlineAncestors(root.parentElement, scannedAncestors, inlineWrites);
-                if (isSkippableElement(root)) {
-                    agPlanAttributes(root, attrWrites, false);
-                    continue;
-                }
-                if (root.getAttribute?.('data-testid') === 'model-selector-orchestrator-model') {
-                    styleWrites.push(root);
-                }
-                const rootInline = agPlanInlineMatch(root, true);
-                if (rootInline) inlineWrites.push(rootInline);
-                agPlanAttributes(root, attrWrites, true);
-
-                const job = agCreateWalkJob(root, attrWrites);
-                const walker = job.walker;
-                let n = walker.nextNode();
-                let count = 0;
-                while (n) {
-                    if (n.nodeType === Node.TEXT_NODE) {
-                        agPlanTextNode(n, true, textWrites);
-                    } else {
-                        if (n.getAttribute?.('data-testid') === 'model-selector-orchestrator-model') {
-                            styleWrites.push(n);
-                        }
-                        const inlinePlan = agPlanInlineMatch(n, true);
-                        if (inlinePlan) inlineWrites.push(inlinePlan);
-                        agPlanAttributes(n, attrWrites, true);
-                    }
-                    if ((++count & 127) === 0 && (agNow() - start) >= 12) {
-                        yielded = true;
-                        break;
-                    }
-                    n = walker.nextNode();
-                }
-                if (yielded && n) {
-                    job.started = true;
-                    agPendingWalkers.push(job);
-                }
+                agWalkRootPlanned(root, walkCtx, scannedAncestors, inlineWrites, textWrites, attrWrites, styleWrites, start);
             }
 
             agApplyPlans(inlineWrites, textWrites, attrWrites, styleWrites);
