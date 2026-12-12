@@ -1,5 +1,5 @@
 ﻿param(
-    [switch]$WithRussian,
+    [switch]$WithRussian = $true,
     [switch]$NoGui,
     [switch]$SkipConflictScan,
     [ValidateSet('gui', 'install', 'restore', 'status')][string]$Action = 'gui',
