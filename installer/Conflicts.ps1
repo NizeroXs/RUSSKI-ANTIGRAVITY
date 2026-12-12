@@ -426,17 +426,18 @@ $statusDotColor = '#64D2FF'
         AllowsTransparency="True"
         Background="Transparent"
         ResizeMode="NoResize"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        RenderOptions.EdgeMode="Unspecified"
         FontFamily="Segoe UI">
     <Window.Resources>
-        <DropShadowEffect x:Key="CrispTextShadow" Color="#000000" BlurRadius="4.5" ShadowDepth="2.2" Direction="300" Opacity="1" RenderingBias="Quality"/>
-        <DropShadowEffect x:Key="AmbientTextHalo" Color="#000000" BlurRadius="10" ShadowDepth="0" Opacity="0.98" RenderingBias="Quality"/>
         <ControlTemplate x:Key="GlassButtonTemplate" TargetType="Button">
             <Grid x:Name="BtnRoot" Background="Transparent" ClipToBounds="True">
                 <Image x:Name="ImgNorm" Stretch="Fill" Source="{Binding Tag.Normal, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgHov" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Hover, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgPress" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Pressed, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgWater" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="LowQuality"/>
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" Effect="{StaticResource AmbientTextHalo}"/>
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
             </Grid>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
@@ -451,7 +452,7 @@ $statusDotColor = '#64D2FF'
             </ControlTemplate.Triggers>
         </ControlTemplate>
         <Style x:Key="GlassCheckBoxStyle" TargetType="CheckBox">
-            <Setter Property="Foreground" Value="#F2F7FF"/>
+            <Setter Property="Foreground" Value="#F2F8FF"/>
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="Padding" Value="8,4,8,4"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -486,9 +487,9 @@ $statusDotColor = '#64D2FF'
     <Grid x:Name="DragSurface" Width="$W" Height="$H" Background="Transparent" UseLayoutRounding="True" SnapsToDevicePixels="True">
         <Grid x:Name="WinGlassShell" Opacity="0" RenderTransformOrigin="0.5,0.5">
         <Image x:Name="SceneImg" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
-        <Border Margin="36,36,36,36" CornerRadius="30" Background="Transparent">
+        <Border Margin="18" CornerRadius="30" Background="Transparent">
             <Grid>
-                <Grid Margin="20,22,20,22" Effect="{StaticResource AmbientTextHalo}">
+                <Grid Margin="38,40,38,40">
                     <!-- Header -->
                     <Grid VerticalAlignment="Top" Height="64">
                         <Grid.ColumnDefinitions>
@@ -496,17 +497,16 @@ $statusDotColor = '#64D2FF'
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" VerticalAlignment="Top">
-                            <TextBlock Text="Поиск прошлых установленных патчеров на Antigravity" Foreground="#FFFFFFFF" FontSize="19" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                            <TextBlock Text="Поиск прошлых установленных патчеров на Antigravity" Foreground="#FFFFFFFF" FontSize="19" FontWeight="SemiBold"/>
                             <TextBlock Text="Отметьте только точно распознанные следы старых патчей. VPN-клиенты и неизвестные настройки не затрагиваются."
-                                       Foreground="#DCF0FF" FontSize="11.8" Margin="0,4,12,0" TextWrapping="Wrap"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                                       Foreground="#A6DCEBFF" FontSize="11.8" Margin="0,4,12,0" TextWrapping="Wrap"/>
                         </StackPanel>
                         <Button Grid.Column="1" Width="32" Height="32" VerticalAlignment="Top" Cursor="Hand"
                                 x:Name="WinCloseBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0" ToolTip="Закрыть">
-                            <TextBlock Text="✕" Foreground="#FFFFFFFF" FontSize="12.5" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                            <Path Width="10" Height="10" Stroke="#E6F2FF" StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform"
+                                  Data="M 1,1 L 9,9 M 9,1 L 1,9"/>
                         </Button>
                     </Grid>
 
@@ -516,8 +516,7 @@ $statusDotColor = '#64D2FF'
                             <StackPanel x:Name="ItemsHost"/>
                         </ScrollViewer>
                         <TextBlock x:Name="EmptyHint" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Text="Сторонние или старые патчеры не обнаружены" Foreground="#CBE4FF" FontSize="13.5"
-                                   Effect="{StaticResource CrispTextShadow}"/>
+                                   Text="Сторонние или старые патчеры не обнаружены" Foreground="#C8E0F8" FontSize="13.5"/>
                     </Grid>
 
                     <!-- Status pill -->
@@ -528,9 +527,9 @@ $statusDotColor = '#64D2FF'
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Ellipse x:Name="StatusDot" Width="10" Height="10" Fill="$statusDotColor" Margin="0,2,10,0" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="StatusText" TextWrapping="Wrap" Foreground="#FFFFFFFF" FontSize="12"
-                                           MaxWidth="612" VerticalAlignment="Center" Effect="{StaticResource CrispTextShadow}"
+                                <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="$statusDotColor" Margin="0,1,10,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="StatusText" TextWrapping="Wrap" Foreground="#F5FFFFFF" FontSize="12"
+                                           MaxWidth="612" VerticalAlignment="Center"
                                            Text="Поиск следов прошлых установленных патчеров…"/>
                             </StackPanel>
                             <ProgressBar x:Name="ScanBusyBar" Grid.Row="1" Height="3.5" Margin="0,4,0,0"
@@ -544,26 +543,22 @@ $statusDotColor = '#64D2FF'
                         <Button Width="166" Height="42" Cursor="Hand"
                                 x:Name="ApplyBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                            <TextBlock Text="Удалить выбранное" Foreground="#FFFFFFFF" FontSize="13" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                            <TextBlock Text="Удалить выбранное" Foreground="#FFFFFFFF" FontSize="13" FontWeight="SemiBold"/>
                         </Button>
                         <Button Width="152" Height="42" Margin="10,0,0,0" Cursor="Hand"
                                 x:Name="SelectAllBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                            <TextBlock Text="Выбрать доступные" Foreground="#FFFFFFFF" FontSize="12.8" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                            <TextBlock Text="Выбрать доступные" Foreground="#F0F7FF" FontSize="12.8" FontWeight="SemiBold"/>
                         </Button>
                         <Button Width="96" Height="42" Margin="10,0,0,0" Cursor="Hand"
                                 x:Name="CloseFootBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                            <TextBlock Text="Закрыть" Foreground="#FFFFFFFF" FontSize="13" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                            <TextBlock Text="Закрыть" Foreground="#F0F7FF" FontSize="13" FontWeight="SemiBold"/>
                         </Button>
                         <Button Width="224" Height="42" Margin="10,0,0,0" Cursor="Hand" Visibility="$elevateVisibility"
                                 x:Name="ElevateBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                            <TextBlock Text="Перезапустить от администратора" Foreground="#FFFFFFFF" FontSize="12" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                            <TextBlock Text="Перезапустить от администратора" Foreground="#F0F7FF" FontSize="12" FontWeight="SemiBold"/>
                         </Button>
                     </StackPanel>
                 </Grid>
@@ -576,8 +571,9 @@ $statusDotColor = '#64D2FF'
                         <Button Width="32" Height="32" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,16,0" Cursor="Hand"
                                 x:Name="ResultCloseBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0" ToolTip="Закрыть">
-                            <TextBlock Text="✕" Foreground="#FFFFFFFF" FontSize="12.5" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                            <Path Width="10" Height="10" Stroke="#E6F2FF" StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform"
+                                  Data="M 1,1 L 9,9 M 9,1 L 1,9"/>
                         </Button>
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="436" Margin="28,18,28,74">
                             <Border x:Name="ResultIconBadge" Width="52" Height="52" CornerRadius="17" HorizontalAlignment="Center"
@@ -589,35 +585,31 @@ $statusDotColor = '#64D2FF'
                                     </LinearGradientBrush>
                                 </Border.Background>
                                 <TextBlock x:Name="ResultIconGlyph" Text="✓" Foreground="#FFFFFFFF" FontSize="24" FontWeight="Bold"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                                           Effect="{StaticResource CrispTextShadow}"/>
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <TextBlock x:Name="ResultTitleText" Text="Готово" Foreground="#FFFFFFFF"
                                        FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                       TextAlignment="Center" Effect="{StaticResource CrispTextShadow}"/>
+                                       TextAlignment="Center"/>
                             <TextBlock x:Name="ResultMessageText" Text=""
-                                       Foreground="#EBF4FF" FontSize="12.8" LineHeight="18" TextWrapping="Wrap" TextAlignment="Center"
+                                       Foreground="#DCF0FF" FontSize="12.8" LineHeight="18" TextWrapping="Wrap" TextAlignment="Center"
                                        MaxHeight="94" TextTrimming="CharacterEllipsis"
-                                       Margin="0,10,0,0" Effect="{StaticResource CrispTextShadow}"/>
+                                       Margin="0,10,0,0"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,22">
                             <Button Width="208" Height="46" Cursor="Hand"
                                     x:Name="ResultOkBtn" Template="{StaticResource GlassButtonTemplate}"
                                     FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                                <TextBlock Text="ОК" Foreground="#FFFFFFFF" FontSize="14.5" FontWeight="SemiBold"
-                                           Effect="{StaticResource CrispTextShadow}"/>
+                                <TextBlock Text="ОК" Foreground="#FFFFFFFF" FontSize="14.5" FontWeight="SemiBold"/>
                             </Button>
                             <Button Width="212" Height="46" Cursor="Hand" Visibility="Collapsed"
                                     x:Name="ResultYesBtn" Template="{StaticResource GlassButtonTemplate}"
                                     FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                                <TextBlock Text="Удалить" Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"
-                                           Effect="{StaticResource CrispTextShadow}"/>
+                                <TextBlock Text="Удалить" Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"/>
                             </Button>
                             <Button Width="168" Height="46" Margin="14,0,0,0" Cursor="Hand" Visibility="Collapsed"
                                     x:Name="ResultNoBtn" Template="{StaticResource GlassButtonTemplate}"
                                     FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                                <TextBlock Text="Отмена" Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"
-                                           Effect="{StaticResource CrispTextShadow}"/>
+                                <TextBlock Text="Отмена" Foreground="#EBF4FF" FontSize="14" FontWeight="SemiBold"/>
                             </Button>
                         </StackPanel>
                     </Grid>
@@ -733,8 +725,7 @@ $script:ScanTimer.Add_Tick({
                 $cb.IsChecked = [bool]($AutoSelect -and $item.Kind -ne 'process-unverified' -and ($isAdmin -or -not $item.NeedsAdmin))
                 $tb = New-Object System.Windows.Controls.TextBlock
                 $tb.Text = ($item.Label + $suffix)
-                $tb.Foreground = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#F2F7FF')
-                $tb.Effect = $win.Resources['CrispTextShadow']
+                $tb.Foreground = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#F2F8FF')
                 $cb.Content = $tb
                 [void]$ItemsHost.Children.Add($cb)
                 [void]$checkBoxes.Add($cb)

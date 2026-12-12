@@ -178,11 +178,36 @@ public static class LiquidGlassRenderer {
                                 byte b = raw[rOff + x * 3];
                                 byte gr = raw[rOff + x * 3 + 1];
                                 byte r = raw[rOff + x * 3 + 2];
-                                // Pure OLED black crush for near-black pixels
-                                if (r <= 4 && gr <= 4 && b <= 5) { r = 0; gr = 0; b = 0; }
-                                bg[dOff + x * 3] = r;
-                                bg[dOff + x * 3 + 1] = gr;
-                                bg[dOff + x * 3 + 2] = b;
+                                // Pure OLED black crush for near-black pixels, soft-knee cloud compression + readability vignette
+                                if (r <= 4 && gr <= 4 && b <= 5) {
+                                    bg[dOff + x * 3] = 0f;
+                                    bg[dOff + x * 3 + 1] = 0f;
+                                    bg[dOff + x * 3 + 2] = 0f;
+                                    continue;
+                                }
+                                double rf = r, gf = gr, bf = b;
+                                if (rf > 0.0 || gf > 0.0 || bf > 0.0) {
+                                    double lum = 0.2126 * rf + 0.7152 * gf + 0.0722 * bf;
+                                    double exp = 0.76;
+                                    if (lum > 145.0) {
+                                        exp /= (1.0 + ((lum - 145.0) / 110.0) * 0.48);
+                                    }
+                                    rf *= exp; gf *= exp; bf *= exp;
+
+                                    double l2 = 0.2126 * rf + 0.7152 * gf + 0.0722 * bf;
+                                    rf = l2 + (rf - l2) * 1.10;
+                                    gf = l2 + (gf - l2) * 1.10;
+                                    bf = l2 + (bf - l2) * 1.10;
+
+                                    double vNorm = (double)y / Math.Max(1, h - 1);
+                                    double topDim = (1.0 - SmoothStep(0.0, 0.22, vNorm)) * 0.34;
+                                    double botDim = SmoothStep(0.74, 1.0, vNorm) * 0.68;
+                                    double keep = 1.0 - (0.12 + topDim + botDim);
+                                    rf *= keep; gf *= keep; bf *= keep;
+                                }
+                                bg[dOff + x * 3]     = (float)(rf < 0.0 ? 0.0 : (rf > 255.0 ? 255.0 : rf));
+                                bg[dOff + x * 3 + 1] = (float)(gf < 0.0 ? 0.0 : (gf > 255.0 ? 255.0 : gf));
+                                bg[dOff + x * 3 + 2] = (float)(bf < 0.0 ? 0.0 : (bf > 255.0 ? 255.0 : bf));
                             }
                         });
                         return bg;
@@ -223,7 +248,7 @@ public static class LiquidGlassRenderer {
     public static float[] MicroBlurWallpaper(float[] bg, int w, int h, int radius) {
         float[] a = (float[])bg.Clone();
         float[] b = new float[bg.Length];
-        for (int pass = 0; pass < 2; pass++) {
+        for (int pass = 0; pass < 3; pass++) {
             BoxBlurH(a, b, w, h, radius);
             BoxBlurV(b, a, w, h, radius);
         }
@@ -238,9 +263,9 @@ public static class LiquidGlassRenderer {
         double specBoost, double minCrisp, out double rOut, out double gOut, out double bOut) {
 
         double edge = Clamp01(1.0 + d / bevel);
-        double slope = Math.Pow(edge, 2.25);
+        double slope = Math.Pow(edge, 3.1);
         double disp = refract * slope;
-        double chEdge = edge > 0.30 ? Math.Pow((edge - 0.30) / 0.70, 1.45) : 0.0;
+        double chEdge = edge > 0.45 ? Math.Pow((edge - 0.45) / 0.55, 1.8) : 0.0;
         double ch = chroma * chEdge;
 
         double sx = x - nx * disp;
@@ -276,26 +301,28 @@ public static class LiquidGlassRenderer {
         double gb = bb * (1.0 - tintAlpha) + tintB * tintAlpha;
 
         // Ultra-subtle top meniscus reflection (no milky haze across body)
-        double dome = Math.Exp(-vy * 6.5) * (0.045 + 0.045 * specBoost);
+        double dome = Math.Exp(-vy * 5.2) * (0.065 + 0.045 * specBoost);
         gr += (255.0 - gr) * dome;
         gg2 += (255.0 - gg2) * dome;
         gb += (255.0 - gb) * dome;
 
-        // Razor-sharp 1px iOS 26/27 Fresnel specular rim (135° primary catchlight + 315° internal bounce)
+        // Refined 1px iOS 26/27 Fresnel specular rim (135° primary catchlight + 315° internal bounce)
         double dirSpec = Clamp01((-nx - ny) * 0.70710678);
         double bounceSpec = Clamp01((nx + ny) * 0.70710678);
-        double rimLine = SmoothStep(-1.45 * scale, -0.15 * scale, d);
-        double rimWeight = rimLine * (0.16 + (0.80 + 0.12 * specBoost) * Math.Pow(dirSpec, 1.45) + 0.48 * Math.Pow(bounceSpec, 1.75));
-        if (rimWeight > 0.94) rimWeight = 0.94;
+        double rimLine = SmoothStep(-1.35 * scale, -0.15 * scale, d);
+        double rimWeight = rimLine * (0.09 + (0.46 + 0.16 * specBoost) * Math.Pow(dirSpec, 1.75) + 0.18 * Math.Pow(bounceSpec, 2.1));
+        if (rimWeight > 0.70) rimWeight = 0.70;
 
         gr = gr * (1.0 - rimWeight) + 255.0 * rimWeight;
         gg2 = gg2 * (1.0 - rimWeight) + 255.0 * rimWeight;
         gb = gb * (1.0 - rimWeight) + 255.0 * rimWeight;
 
-        // Crisp subtle refractive dispersion glint strictly on the 1.8px outer edge
-        double prismLine = SmoothStep(-2.6 * scale, -0.8 * scale, d) * (1.0 - SmoothStep(-0.7 * scale, 0.2 * scale, d));
-        gr += prismLine * (Math.Max(0.0, -nx) * 26.0 + Math.Max(0.0, -ny) * 14.0);
-        gb += prismLine * (Math.Max(0.0, nx) * 28.0 + Math.Max(0.0, ny) * 16.0);
+        // Subtle refractive dispersion glint strictly on the outer bevel when chroma > 0.01
+        if (chroma > 0.01) {
+            double prismLine = SmoothStep(-2.2 * scale, -0.6 * scale, d) * (1.0 - SmoothStep(-0.6 * scale, 0.2 * scale, d));
+            gr += prismLine * (Math.Max(0.0, -nx) * 7.5 + Math.Max(0.0, -ny) * 4.0);
+            gb += prismLine * (Math.Max(0.0, nx) * 8.5 + Math.Max(0.0, ny) * 4.5);
+        }
 
         rOut = gr; gOut = gg2; bOut = gb;
     }
@@ -340,7 +367,7 @@ public static class LiquidGlassRenderer {
                     continue;
                 }
                 if (dw > 0.5) {
-                    double sh = Math.Exp(-dw / (5.2 * scale)) * 0.55;
+                    double sh = Math.Exp(-dw / (6.0 * scale)) * 0.62;
                     outBytes[pIdx] = 0; outBytes[pIdx + 1] = 0; outBytes[pIdx + 2] = 0;
                     outBytes[pIdx + 3] = (byte)Math.Round(Clamp01(sh) * 255.0);
                     continue;
@@ -358,40 +385,48 @@ public static class LiquidGlassRenderer {
                     double nx, ny;
                     SquircleNormal(x, y, wCx, wCy, wHw, wHh, wRad, out nx, out ny);
                     double spec = Math.Pow(Clamp01((-nx - ny) * 0.707 * 0.5 + 0.5), 1.6);
-                    double rimAlpha = (0.14 + 0.34 * spec) * winRim;
+                    double rimAlpha = (0.10 + 0.28 * spec) * winRim;
                     r = r * (1.0 - rimAlpha) + 255.0 * rimAlpha;
                     g = g * (1.0 - rimAlpha) + 255.0 * rimAlpha;
                     b = b * (1.0 - rimAlpha) + 255.0 * rimAlpha;
                 }
 
-                // Main Crystal-Clear iOS 26/27 Liquid Glass Card (no dark mud!)
-                double dc = SdSquircleBox(x, y, cCx, cCy, cHw, cHh, cRad);
-                if (dc > 0.0 && dc < 11.0 * scale) {
-                    double cardShadow = Math.Exp(-dc / (4.2 * scale)) * 0.35;
-                    r *= (1.0 - cardShadow); g *= (1.0 - cardShadow); b *= (1.0 - cardShadow);
-                }
-                if (dc < 0.6) {
-                    double cardMask = Clamp01(0.5 - dc);
-                    double nx, ny;
-                    SquircleNormal(x, y, cCx, cCy, cHw, cHh, cRad, out nx, out ny);
-                    double vy = Clamp01((y - (cCy - cHh)) / (2.0 * cHh));
-                    double gr, gg2, gb;
-                    RenderGlassPixel(rawBg, microBg, pw, ph, x, y, dc, nx, ny, vy, scale,
-                        bevel, refract, chroma, 240.0, 248.0, 255.0, 0.035, 0.0, 0.72,
-                        out gr, out gg2, out gb);
-                    r = r * (1.0 - cardMask) + gr * cardMask;
-                    g = g * (1.0 - cardMask) + gg2 * cardMask;
-                    b = b * (1.0 - cardMask) + gb * cardMask;
+                // Optional inner card frame (disabled when cardW == 0 to avoid nested frame)
+                if (cardW > 0.0 && cardH > 0.0) {
+                    double dc = SdSquircleBox(x, y, cCx, cCy, cHw, cHh, cRad);
+                    if (dc > 0.0 && dc < 11.0 * scale) {
+                        double cardShadow = Math.Exp(-dc / (4.2 * scale)) * 0.35;
+                        r *= (1.0 - cardShadow); g *= (1.0 - cardShadow); b *= (1.0 - cardShadow);
+                    }
+                    if (dc < 0.6) {
+                        double cardMask = Clamp01(0.5 - dc);
+                        double nx, ny;
+                        SquircleNormal(x, y, cCx, cCy, cHw, cHh, cRad, out nx, out ny);
+                        double vy = Clamp01((y - (cCy - cHh)) / (2.0 * cHh));
+                        double gr, gg2, gb;
+                        RenderGlassPixel(rawBg, microBg, pw, ph, x, y, dc, nx, ny, vy, scale,
+                            bevel, refract, chroma, 240.0, 248.0, 255.0, 0.035, 0.0, 0.72,
+                            out gr, out gg2, out gb);
+                        r = r * (1.0 - cardMask) + gr * cardMask;
+                        g = g * (1.0 - cardMask) + gg2 * cardMask;
+                        b = b * (1.0 - cardMask) + gb * cardMask;
+                    }
                 }
 
-                // Crystal-clear thin-walled Glass Capsules (path bar, status bar, VPN card)
+                // Frosted Dark Glass Content Layer cards (path bar, status card, VPN card)
                 double dp = SdSquircleBox(x, y, pCx, pCy, pHw, pHh, pRad);
                 double ds = SdSquircleBox(x, y, sCx, sCy, sHw, sHh, sRad);
-                double dv = SdSquircleBox(x, y, vCx, vCy, vHw, vHh, vRad);
                 double dIn = dp;
                 double iCx = pCx, iCy = pCy, iHw = pHw, iHh = pHh, iRad = pRad;
                 if (ds < dIn) { dIn = ds; iCx = sCx; iCy = sCy; iHw = sHw; iHh = sHh; iRad = sRad; }
-                if (dv < dIn) { dIn = dv; iCx = vCx; iCy = vCy; iHw = vHw; iHh = vHh; iRad = vRad; }
+                if (vpnW > 0.0 && vpnH > 0.0) {
+                    double dv = SdSquircleBox(x, y, vCx, vCy, vHw, vHh, vRad);
+                    if (dv < dIn) { dIn = dv; iCx = vCx; iCy = vCy; iHw = vHw; iHh = vHh; iRad = vRad; }
+                }
+                if (dIn > 0.0 && dIn < 7.0 * scale) {
+                    double inSh = Math.Exp(-dIn / (3.0 * scale)) * 0.22;
+                    r *= (1.0 - inSh); g *= (1.0 - inSh); b *= (1.0 - inSh);
+                }
                 if (dIn < 0.6) {
                     double m = Clamp01(0.5 - dIn);
                     double nx, ny;
@@ -399,7 +434,7 @@ public static class LiquidGlassRenderer {
                     double vyIn = Clamp01((y - (iCy - iHh)) / (2.0 * iHh));
                     double ir, ig, ib;
                     RenderGlassPixel(rawBg, microBg, pw, ph, x, y, dIn, nx, ny, vyIn, scale,
-                        10.0 * scale, 12.0 * scale, 3.0 * scale, 242.0, 248.0, 255.0, 0.045, 0.15, 0.72,
+                        7.0 * scale, 1.5 * scale, 0.0, 10.0, 15.0, 26.0, 0.56, -0.08, 0.02,
                         out ir, out ig, out ib);
                     r = r * (1.0 - m) + ir * m;
                     g = g * (1.0 - m) + ig * m;
@@ -457,8 +492,8 @@ public static class LiquidGlassRenderer {
 
                 double gr, gg2, gb;
                 RenderGlassPixel(rawBg, microBg, sw, sh, offX + x, offY + y, d, nx, ny, vy, scale,
-                    bevel, 14.0 * scale, 3.2 * scale,
-                    6.0, 12.0, 26.0, 0.34, 0.14, 0.72, out gr, out gg2, out gb);
+                    9.0 * scale, 5.0 * scale, 0.45 * scale,
+                    9.0, 14.0, 26.0, 0.72, 0.06, 0.04, out gr, out gg2, out gb);
 
                 int ri = (int)Math.Round(gr); if (ri < 0) ri = 0; if (ri > 255) ri = 255;
                 int gi = (int)Math.Round(gg2); if (gi < 0) gi = 0; if (gi > 255) gi = 255;
@@ -491,22 +526,34 @@ public static class LiquidGlassRenderer {
         int group = variant / 3;
         int state = variant % 3; // 0=normal, 1=hover, 2=pressed
         bool isPri = (group == 0 || group == 3);
-        double bevel = Math.Min(13.0 * scale, hh * 0.58);
-
-        double tR = (group == 0) ? 12.0 : (group == 3) ? 12.0 : (group == 4) ? 12.0 : 210.0;
-        double tG = (group == 0) ? 136.0 : (group == 3) ? 115.0 : (group == 4) ? 24.0 : 236.0;
-        double tB = (group == 4) ? 46.0 : 255.0;
-        double tA = (group == 0)
-            ? (state == 1 ? 0.40 : (state == 2 ? 0.24 : 0.30))
-            : (group == 3)
-            ? (state == 1 ? 0.34 : (state == 2 ? 0.18 : 0.22))
-            : (group == 4)
-            ? (state == 1 ? 0.12 : (state == 2 ? 0.32 : 0.22))
-            : (state == 1 ? 0.075 : (state == 2 ? 0.01 : 0.025));
-        double boost = (group == 3 || group == 4)
-            ? (state == 1 ? 0.36 : (state == 2 ? -0.10 : 0.06))
-            : (state == 1 ? 0.52 : (state == 2 ? -0.14 : 0.12));
-        double minCrisp = (group == 3) ? 0.58 : (group == 4) ? 0.64 : (group == 0 ? 0.28 : 0.48);
+        double bevel = Math.Min(8.5 * scale, hh * 0.45);
+        double tR, tG, tB, tA, boost, minCrisp, refractPx, chromaPx;
+        if (group == 0) { // Primary CTA ("Установить") — Apple Sapphire Tinted Liquid Glass
+            tR = 10.0; tG = 132.0; tB = 255.0;
+            tA = (state == 1 ? 0.74 : (state == 2 ? 0.50 : 0.62));
+            boost = (state == 1 ? 0.45 : (state == 2 ? -0.15 : 0.14));
+            minCrisp = 0.08; refractPx = 6.5 * scale; chromaPx = 0.65 * scale;
+        } else if (group == 1) { // Secondary ("Восстановить") — Dark Frosted Liquid Glass
+            tR = 14.0; tG = 20.0; tB = 34.0;
+            tA = (state == 1 ? 0.42 : (state == 2 ? 0.66 : 0.54));
+            boost = (state == 1 ? 0.40 : (state == 2 ? -0.14 : 0.06));
+            minCrisp = 0.14; refractPx = 6.5 * scale; chromaPx = 0.75 * scale;
+        } else if (group == 2) { // Mini / Toolbar / VPN / Close pills
+            tR = 16.0; tG = 24.0; tB = 40.0;
+            tA = (state == 1 ? 0.34 : (state == 2 ? 0.62 : 0.48));
+            boost = (state == 1 ? 0.38 : (state == 2 ? -0.14 : 0.06));
+            minCrisp = 0.16; refractPx = 5.0 * scale; chromaPx = 0.55 * scale;
+        } else if (group == 3) { // Modal Primary
+            tR = 10.0; tG = 132.0; tB = 255.0;
+            tA = (state == 1 ? 0.78 : (state == 2 ? 0.52 : 0.66));
+            boost = (state == 1 ? 0.42 : (state == 2 ? -0.14 : 0.12));
+            minCrisp = 0.08; refractPx = 6.0 * scale; chromaPx = 0.55 * scale;
+        } else { // Modal Secondary
+            tR = 18.0; tG = 24.0; tB = 38.0;
+            tA = (state == 1 ? 0.44 : (state == 2 ? 0.70 : 0.58));
+            boost = (state == 1 ? 0.34 : (state == 2 ? -0.12 : 0.04));
+            minCrisp = 0.12; refractPx = 5.0 * scale; chromaPx = 0.45 * scale;
+        }
 
         Parallel.For(0, ph, ParallelOpts(), y => {
             for (int x = 0; x < pw; x++) {
@@ -529,7 +576,7 @@ public static class LiquidGlassRenderer {
 
                 double gr, gg2, gb;
                 RenderGlassPixel(rawBg, microBg, sw, sh, offX + x, offY + y, d, nx, ny, vy, scale,
-                    bevel, (isPri ? 13.0 : 12.0) * scale, 3.4 * scale,
+                    bevel, refractPx, chromaPx,
                     tR, tG, tB, tA, boost, minCrisp, out gr, out gg2, out gb);
 
                 int ri = (int)Math.Round(gr); if (ri < 0) ri = 0; if (ri > 255) ri = 255;
@@ -655,32 +702,32 @@ public static class LiquidGlassRenderer {
         float[] rawBg = BuildWallpaper(pw, ph, kitRoot);
         float[] microBg = null;
         float[] pillBg = null;
-        int microRad = Math.Max(2, (int)Math.Round(1.8 * scale));
-        int pillRad = Math.Max(3, (int)Math.Round(3.4 * scale));
+        int microRad = Math.Max(9, (int)Math.Round(11.0 * scale));
+        int pillRad = Math.Max(4, (int)Math.Round(5.5 * scale));
         Parallel.Invoke(ParallelOpts(),
             () => { microBg = MicroBlurWallpaper(rawBg, pw, ph, microRad); },
             () => { pillBg = MicroBlurWallpaper(rawBg, pw, ph, pillRad); }
         );
 
-        // 0: scene, 1: resultCard, 2..13: pill triples (pri, sec, mini, conflicts, close, vpnTg, vpnWeb, rOk, rYes, rNo, rCls)
+        // 0: scene, 1: resultCard, 2..12: pill triples (Install, Restore, Browse, Conflicts, Close, VpnTg, VpnWeb, ResultOk, ResultYes, ResultNo, ResultClose)
         var outArr = new object[13];
-        int[] xs = new int[] { 58, 338, 485, 210, 570, 74, 338, 226, 133, 359, 532 };
-        int[] ys = new int[] { 218, 218, 145, 58, 58, 416, 416, 356, 356, 356, 150 };
-        int[] ws = new int[] { 264, 264, 106, 352, 32, 248, 248, 208, 212, 168, 32 };
-        int[] hs = new int[] { 52, 52, 36, 32, 32, 32, 32, 46, 46, 46, 32 };
-        int[] vars = new int[] { 3, 3, 6, 6, 6, 6, 6, 9, 9, 12, 12 };
+        int[] xs = new int[]   { 46,  337, 494, 226, 580, 352, 494, 226, 140, 360, 522 };
+        int[] ys = new int[]   { 192, 192, 126, 50,  50,  362, 362, 324, 324, 324, 130 };
+        int[] ws = new int[]   { 277, 277, 108, 346, 34,  134, 108, 208, 208, 160, 32 };
+        int[] hs = new int[]   { 52,  52,  36,  34,  34,  34,  34,  44,  44,  44,  32 };
+        int[] vars = new int[] { 0,   3,   6,   6,   6,   6,   6,   9,   9,   12,  12 };
 
         var jobs = new Action[13];
         jobs[0] = () => {
             outArr[0] = RenderScene(W, H, scale, rawBg, microBg,
-                18, 18, 624, 522, 34,
-                36, 36, 588, 486, 30,
-                58, 134, 544, 58, 18,
-                58, 290, 544, 68, 18,
-                58, 372, 544, 88, 18);
+                18, 18, 624, 468, 30,
+                0,  0,  0,   0,   1,
+                46, 112, 568, 64, 18,
+                46, 260, 568, 76, 18,
+                46, 350, 568, 58, 18);
         };
         jobs[1] = () => {
-            outArr[1] = RenderGlassCardAt(rawBg, pillBg, W, H, 80, 134, 500, 290, 28, scale);
+            outArr[1] = RenderGlassCardAt(rawBg, microBg, W, H, 90, 114, 480, 276, 26, scale);
         };
         for (int i = 0; i < 11; i++) {
             int idx = i;
@@ -698,8 +745,8 @@ public static class LiquidGlassRenderer {
         float[] rawBg = BuildWallpaper(pw, ph, kitRoot);
         float[] microBg = null;
         float[] pillBg = null;
-        int microRad = Math.Max(2, (int)Math.Round(1.8 * scale));
-        int pillRad = Math.Max(3, (int)Math.Round(3.4 * scale));
+        int microRad = Math.Max(9, (int)Math.Round(11.0 * scale));
+        int pillRad = Math.Max(4, (int)Math.Round(5.5 * scale));
         Parallel.Invoke(ParallelOpts(),
             () => { microBg = MicroBlurWallpaper(rawBg, pw, ph, microRad); },
             () => { pillBg = MicroBlurWallpaper(rawBg, pw, ph, pillRad); }
@@ -716,14 +763,14 @@ public static class LiquidGlassRenderer {
         var jobs = new Action[11];
         jobs[0] = () => {
             outArr[0] = RenderScene(W, H, scale, rawBg, microBg,
-                18, 18, 744, 524, 34,
-                36, 36, 708, 488, 30,
+                18, 18, 744, 524, 30,
+                0, 0, 0, 0, 1,
                 56, 134, 668, 254, 18,
                 56, 398, 668, 48, 16,
                 0, 0, 0, 0, 1);
         };
         jobs[1] = () => {
-            outArr[1] = RenderGlassCardAt(rawBg, pillBg, W, H, 140, 135, 500, 290, 28, scale);
+            outArr[1] = RenderGlassCardAt(rawBg, microBg, W, H, 140, 135, 500, 290, 28, scale);
         };
         for (int i = 0; i < 9; i++) {
             int idx = i;
@@ -1042,8 +1089,8 @@ public sealed class LiquidWaterSession {
             Buffer.BlockCopy(src, tailStart, dst, tailStart, dst.Length - tailStart);
         }
 
-        float refractPx = 7.4f * _scale;
-        float dispPx = 0.62f * _scale;
+        float refractPx = 4.6f * _scale;
+        float dispPx = 0.22f * _scale;
         float sMinY = (float)_safeMinY;
         float sMaxY = (float)_safeMaxY;
         int[] rMinArr = _safeMinX;
@@ -1143,17 +1190,17 @@ public sealed class LiquidWaterSession {
                 float lap = hC - (hL + hR + hU + hD) * 0.25f;
                 float caustic = lap > 0.0f ? (lap * 0.55f > 1.0f ? 0.62f : lap * 0.55f * 0.62f) : 0.0f;
 
-                float waterTint = slopeMag * 0.065f;
-                if (waterTint > 0.16f) waterTint = 0.16f;
-                r = r * (1.0f - waterTint) + 22.0f * waterTint;
-                g = g * (1.0f - waterTint) + 168.0f * waterTint;
-                b = b * (1.0f - waterTint) + 245.0f * waterTint;
+                float waterTint = slopeMag * 0.035f;
+                if (waterTint > 0.085f) waterTint = 0.085f;
+                r = r * (1.0f - waterTint) + 175.0f * waterTint;
+                g = g * (1.0f - waterTint) + 220.0f * waterTint;
+                b = b * (1.0f - waterTint) + 255.0f * waterTint;
 
                 float shade = 1.0f - shadow;
                 r *= shade; g *= shade; b *= shade;
 
-                float wetHighlight = (specSharp * 175.0f + specBroad * 95.0f + caustic * 110.0f) * darkBoost;
-                float skyGlow = fresnel * 115.0f * darkBoost;
+                float wetHighlight = (specSharp * 115.0f + specBroad * 55.0f + caustic * 62.0f) * darkBoost;
+                float skyGlow = fresnel * 64.0f * darkBoost;
                 r += wetHighlight * 0.90f + skyGlow * 0.52f;
                 g += wetHighlight * 0.98f + skyGlow * 0.86f;
                 b += wetHighlight * 1.00f + skyGlow * 1.04f;
@@ -1801,14 +1848,27 @@ function Invoke-PatchRestore([string]$TargetApp, [bool]$Russian) {
     return 'Исходные файлы Antigravity восстановлены.'
 }
 
-function Get-InstallStatus([string]$TargetApp) {
+function Get-InstallStatus([string]$TargetApp, [bool]$Russian = $true) {
     try {
         $t = Test-AppTarget $TargetApp $true
         $s = Select-RegionBuild $t.Server
         $a = Get-FileSha256 $t.Asar
         $reg = if ($s -eq $script:RegionPatched) { 'патч установлен' } elseif ($s -eq $script:RegionOriginal) { 'оригинал' } else { 'неизвестный' }
         $ui = if ($a -eq $script:AsarRussian) { 'русский (актуальный)' } elseif ($a -in $script:AsarPrevRussian) { 'русский (прежняя сборка)' } elseif ($a -eq $script:AsarOriginal) { 'оригинал' } else { 'неизвестный' }
-        return @{ Ok = $true; Text = "Найдено: Antigravity $($script:ExpectedVersion) ($reg, интерфейс: $ui)" }
+        $badgeText = if ($s -eq $script:RegionPatched -and $a -eq $script:AsarRussian) { 'Патч установлен · RU' }
+                     elseif ($s -eq $script:RegionPatched -and $a -in $script:AsarPrevRussian) { 'Патч устарел · RU' }
+                     elseif ($s -eq $script:RegionPatched) { 'Патч региона' }
+                     else { 'Оригинал' }
+        $badgeTone = if ($s -eq $script:RegionPatched -and ($a -eq $script:AsarRussian -or -not $Russian)) { 'ok' }
+                     elseif ($s -eq $script:RegionOriginal -and $a -eq $script:AsarOriginal) { 'neutral' }
+                     else { 'warn' }
+        return @{
+            Ok        = $true
+            Text      = "Найдено: Antigravity $($script:ExpectedVersion) ($reg, интерфейс: $ui)"
+            Title     = "Antigravity $($script:ExpectedVersion)"
+            Badge     = $badgeText
+            BadgeTone = $badgeTone
+        }
     } catch {
         return @{ Ok = $false; Text = $_.Exception.Message }
     }
@@ -1823,7 +1883,7 @@ if ($Action -ne 'gui') {
         'install' { Write-Output (Invoke-PatchInstall $targetDir ([bool]$WithRussian) $PSScriptRoot) }
         'restore' { Write-Output (Invoke-PatchRestore $targetDir ([bool]$WithRussian)) }
         'status'  {
-            $st = Get-InstallStatus $targetDir
+            $st = Get-InstallStatus $targetDir ([bool]$WithRussian)
             Write-Output $st.Text
             if (-not $st.Ok) { exit 1 }
         }
@@ -1878,7 +1938,7 @@ try {
 } catch {}
 $renderScale = [Math]::Max(1.5, $dpiScale)
 
-$W = 660; $H = 558
+$W = 660; $H = 504
 $wpTag = 'none'
 $wpPath = Join-Path $PSScriptRoot 'oled-planet.jpg'
 if (Test-Path -LiteralPath $wpPath -PathType Leaf) {
@@ -1915,17 +1975,18 @@ $winTitle = "Antigravity $($script:ExpectedVersion) — Liquid Glass"
         AllowsTransparency="True"
         Background="Transparent"
         ResizeMode="NoResize"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        RenderOptions.EdgeMode="Unspecified"
         FontFamily="Segoe UI">
     <Window.Resources>
-        <DropShadowEffect x:Key="CrispTextShadow" Color="#000000" BlurRadius="4.5" ShadowDepth="2.2" Direction="300" Opacity="1" RenderingBias="Quality"/>
-        <DropShadowEffect x:Key="AmbientTextHalo" Color="#000000" BlurRadius="10" ShadowDepth="0" Opacity="0.98" RenderingBias="Quality"/>
         <ControlTemplate x:Key="GlassButtonTemplate" TargetType="Button">
             <Grid x:Name="BtnRoot" Background="Transparent" ClipToBounds="True">
                 <Image x:Name="ImgNorm" Stretch="Fill" Source="{Binding Tag.Normal, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgHov" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Hover, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgPress" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Pressed, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgWater" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="LowQuality"/>
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" Effect="{StaticResource AmbientTextHalo}"/>
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
             </Grid>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
@@ -1943,146 +2004,186 @@ $winTitle = "Antigravity $($script:ExpectedVersion) — Liquid Glass"
     <Grid x:Name="DragSurface" Width="$W" Height="$H" Background="Transparent" UseLayoutRounding="True" SnapsToDevicePixels="True">
         <Grid x:Name="WinGlassShell" Opacity="0" RenderTransformOrigin="0.5,0.5">
         <Image x:Name="SceneImg" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
-        <Border Margin="36,36,36,36" CornerRadius="30" Background="Transparent">
+        <Border Margin="18" CornerRadius="30" Background="Transparent">
             <Grid>
-                <Grid Margin="22,22,22,20" Effect="{StaticResource AmbientTextHalo}">
+                <Grid Margin="28,24,28,18">
                     <!-- Clean Header -->
-                    <Grid VerticalAlignment="Top" Height="54">
+                    <Grid VerticalAlignment="Top" Height="50">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                            <TextBlock Text="Antigravity" Foreground="#FFFFFFFF" FontSize="23" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
-                            <TextBlock Text="$subHintText" Foreground="#E6F2FF" FontSize="12.5" Margin="0,3,0,0"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="Antigravity" Foreground="#FFFFFFFF" FontSize="23" FontWeight="SemiBold"/>
+                                <Border CornerRadius="7" Background="#1FFFFFFF" BorderBrush="#2EFFFFFF" BorderThickness="1"
+                                        Padding="7,2" Margin="9,4,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="$($script:ExpectedVersion)" Foreground="#CCEAF6FF" FontSize="11" FontWeight="SemiBold"/>
+                                </Border>
+                            </StackPanel>
+                            <TextBlock Text="$subHintText" Foreground="#A6DCEBFF" FontSize="12.5" Margin="0,2,0,0"/>
                         </StackPanel>
-                        <Button Grid.Column="1" Width="352" Height="32" Margin="0,0,8,0" VerticalAlignment="Top" Cursor="Hand"
+                        <Button Grid.Column="1" Width="346" Height="34" Margin="0,0,8,0" VerticalAlignment="Center" Cursor="Hand"
                                 x:Name="ConflictsBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0"
                                 ToolTip="Поиск и удаление следов прошлых установленных патчеров на Antigravity">
-                            <TextBlock Text="Поиск прошлых установленных патчеров на Antigravity" Foreground="#FFFFFFFF" FontSize="11" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <Path Width="11" Height="11" Margin="0,1,6,0" VerticalAlignment="Center"
+                                      Stroke="#D8ECFF" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Stretch="Uniform" Data="M 4.6,1.2 A 3.4,3.4 0 1 1 4.59,1.2 M 7.2,7.2 L 10.2,10.2"/>
+                                <TextBlock x:Name="ConflictsLabel" Text="Поиск прошлых установленных патчеров на Antigravity" Foreground="#F0F7FF" FontSize="10.8" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </Button>
-                        <Button Grid.Column="2" Width="32" Height="32" VerticalAlignment="Top" Cursor="Hand"
+                        <Button Grid.Column="2" Width="34" Height="34" VerticalAlignment="Center" Cursor="Hand"
                                 x:Name="CloseBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0" ToolTip="Закрыть">
-                            <TextBlock Text="✕" Foreground="#FFFFFFFF" FontSize="12.5" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                            <Path Width="10" Height="10" Stroke="#E6F2FF" StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform"
+                                  Data="M 1,1 L 9,9 M 9,1 L 1,9"/>
                         </Button>
                     </Grid>
 
                     <!-- Path Capsule -->
-                    <Grid VerticalAlignment="Top" Margin="0,76,0,0" Height="58">
+                    <Grid VerticalAlignment="Top" Margin="0,70,0,0" Height="64">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="16,0,10,0">
-                            <TextBlock Text="Папка Antigravity" Foreground="#CCFFFFFF" FontSize="11" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="16,0,12,0">
+                            <TextBlock Text="Папка Antigravity" Foreground="#8FD6E6FF" FontSize="11.5" FontWeight="SemiBold"/>
                             <TextBox x:Name="PathBox" Background="Transparent" BorderThickness="0"
-                                     Foreground="#FFFFFFFF" CaretBrush="#5AC8FA" FontSize="12.5"
-                                     Padding="0,2,0,0" VerticalContentAlignment="Center"
-                                     Effect="{StaticResource CrispTextShadow}"/>
+                                     Foreground="#F5FFFFFF" CaretBrush="#5AC8FA" FontSize="13"
+                                     Padding="0,3,0,2" VerticalContentAlignment="Center"/>
                         </StackPanel>
-                        <Button Grid.Column="1" Width="106" Height="36" Margin="0,0,11,0" Cursor="Hand"
+                        <Button Grid.Column="1" Width="108" Height="36" Margin="0,0,12,0" VerticalAlignment="Center" Cursor="Hand"
                                 x:Name="BrowseBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                            <TextBlock Text="Выбрать…" Foreground="#FFFFFFFF" FontSize="12.5" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <Path Width="13" Height="11" Margin="0,1,6,0" VerticalAlignment="Center"
+                                      Stroke="#D8ECFF" StrokeThickness="1.35" StrokeLineJoin="Round" Stretch="Uniform"
+                                      Data="M 1,2.5 C 1,1.7 1.7,1 2.5,1 L 5.2,1 L 6.7,2.6 L 11.5,2.6 C 12.3,2.6 13,3.3 13,4.1 L 13,9.5 C 13,10.3 12.3,11 11.5,11 L 2.5,11 C 1.7,11 1,10.3 1,9.5 Z"/>
+                                <TextBlock Text="Изменить" Foreground="#F5FFFFFF" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </Button>
                     </Grid>
 
                     <!-- Action Pills -->
-                    <Grid VerticalAlignment="Top" Margin="0,158,0,0" Height="56">
+                    <Grid VerticalAlignment="Top" Margin="0,150,0,0" Height="52">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="16"/>
+                            <ColumnDefinition Width="14"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <Button Grid.Column="0" Height="52" Cursor="Hand"
                                 x:Name="InstallBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                            <TextBlock x:Name="InstallLabel" Text="Установить" Foreground="#FFFFFFFF" FontSize="15" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <Path Width="14" Height="14" Margin="0,0,8,0" VerticalAlignment="Center"
+                                      Stroke="#FFFFFFFF" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Stretch="Uniform" Data="M 7,1.5 L 7,9.5 M 3.5,6.5 L 7,10 L 10.5,6.5 M 2,12.5 L 12,12.5"/>
+                                <TextBlock x:Name="InstallLabel" Text="Установить" Foreground="#FFFFFFFF" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </Button>
                         <Button Grid.Column="2" Height="52" Cursor="Hand"
                                 x:Name="RestoreBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                            <TextBlock x:Name="RestoreLabel" Text="Восстановить" Foreground="#FFFFFFFF" FontSize="15" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <Path Width="14" Height="14" Margin="0,0,8,0" VerticalAlignment="Center"
+                                      Stroke="#E0ECFF" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Stretch="Uniform" Data="M 2.5,5.5 L 2.5,2 L 6,2 M 2.5,3.8 A 5.2,5.2 0 1 1 2.2,9.2"/>
+                                <TextBlock x:Name="RestoreLabel" Text="Восстановить" Foreground="#EBFFFFFF" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </Button>
                     </Grid>
 
-                    <!-- Status Glass Footer -->
-                    <Grid VerticalAlignment="Top" Margin="0,232,0,0" Height="68">
-                        <Grid Margin="16,10,16,10">
+                    <!-- Status Glass Card -->
+                    <Grid VerticalAlignment="Top" Margin="0,218,0,0" Height="76">
+                        <Grid Margin="16,12,16,12">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Ellipse x:Name="StatusDot" Width="10" Height="10" SnapsToDevicePixels="False"
-                                         Fill="#30D158" Margin="0,5,10,0" VerticalAlignment="Top"/>
-                                <TextBlock x:Name="StatusText" TextWrapping="Wrap" Foreground="#FFFFFFFF" FontSize="12.5"
-                                           MaxWidth="492" VerticalAlignment="Center"
-                                           Effect="{StaticResource CrispTextShadow}"
-                                           Text="Закройте Antigravity перед установкой."/>
+                            <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse x:Name="StatusDot" Width="8" Height="8" SnapsToDevicePixels="False"
+                                         Fill="#30D158" VerticalAlignment="Center">
+                                    <Ellipse.Effect>
+                                        <DropShadowEffect x:Name="StatusDotGlow" Color="#30D158" BlurRadius="8" ShadowDepth="0" Opacity="0.85"/>
+                                    </Ellipse.Effect>
+                                </Ellipse>
+                                <TextBlock x:Name="StatusText" Foreground="#FFFFFFFF" FontSize="13.5" FontWeight="SemiBold"
+                                           Margin="10,0,0,0" VerticalAlignment="Center" Text="Antigravity $($script:ExpectedVersion)"/>
+                                <Border x:Name="StatusBadge" CornerRadius="9" Padding="8,2" Margin="10,0,0,0"
+                                        Background="#2630D158" BorderBrush="#5530D158" BorderThickness="1"
+                                        Visibility="Collapsed" VerticalAlignment="Center">
+                                    <TextBlock x:Name="StatusBadgeText" FontSize="11" FontWeight="SemiBold" Foreground="#86F4A3"/>
+                                </Border>
                             </StackPanel>
-                            <ProgressBar x:Name="BusyBar" Grid.Row="1" Height="4" Margin="0,6,0,0"
+                            <TextBlock x:Name="StatusSubText" Grid.Row="1" Margin="18,4,0,0" FontSize="12" Foreground="#9ED8E8FF"
+                                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="30"
+                                       Text="Проверка состояния Antigravity…"/>
+                            <ProgressBar x:Name="BusyBar" Grid.Row="2" Height="3.5" Margin="0,6,0,0"
                                          IsIndeterminate="True" Visibility="Collapsed"
                                          Foreground="#5AC8FA" Background="#33FFFFFF" BorderThickness="0"/>
                         </Grid>
                     </Grid>
 
-                    <!-- VPN Capsule -->
-                    <Grid VerticalAlignment="Top" Margin="0,314,0,0" Height="88">
-                        <TextBlock Margin="16,12,16,0" VerticalAlignment="Top"
-                                   Text="Рекомендованный VPN для Antigravity"
-                                   Foreground="#FFFFFFFF" FontSize="12.5" FontWeight="SemiBold"
-                                   Effect="{StaticResource CrispTextShadow}"/>
-                        <Grid VerticalAlignment="Bottom" Margin="16,0,16,12" Height="32">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="16"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Height="32" Cursor="Hand"
+                    <!-- Compact VPN Capsule -->
+                    <Grid VerticalAlignment="Top" Margin="0,308,0,0" Height="58">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="16,0,10,0" VerticalAlignment="Center">
+                            <TextBlock Text="Рекомендованный VPN для Antigravity"
+                                       Foreground="#F2FFFFFF" FontSize="12.5" FontWeight="SemiBold"/>
+                            <TextBlock Text="Стабильный доступ для работы"
+                                       Foreground="#8CD6E6FF" FontSize="11" Margin="0,1,0,0"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,12,0" VerticalAlignment="Center">
+                            <Button Width="134" Height="34" Cursor="Hand"
                                     x:Name="VpnTgBtn" Template="{StaticResource GlassButtonTemplate}"
                                     FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0"
                                     ToolTip="https://t.me/Geodema_bot?start=p_aa8d022b">
-                                <TextBlock Text="Telegram: t.me/Geodema_bot" Foreground="#FFFFFFFF" FontSize="12" FontWeight="SemiBold"
-                                           Effect="{StaticResource CrispTextShadow}"/>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                    <Path Width="12" Height="11" Margin="0,0,6,0" VerticalAlignment="Center" Fill="#B8E4FF" Stretch="Uniform"
+                                          Data="M 11.8,0.8 L 0.6,5.1 C -0.1,5.4 -0.1,5.9 0.5,6.1 L 3.3,7 L 9.9,2.8 C 10.2,2.6 10.5,2.7 10.3,2.9 L 4.9,7.8 L 4.7,10.7 C 5.0,10.7 5.2,10.5 5.4,10.3 L 6.9,8.8 L 9.9,11 C 10.4,11.3 10.8,11.1 10.9,10.5 L 12.6,1.6 C 12.8,0.9 12.3,0.6 11.8,0.8 Z"/>
+                                    <TextBlock Text="Telegram ↗" Foreground="#F5FFFFFF" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </StackPanel>
                             </Button>
-                            <Button Grid.Column="2" Height="32" Cursor="Hand"
+                            <Button Width="108" Height="34" Margin="8,0,0,0" Cursor="Hand"
                                     x:Name="VpnWebBtn" Template="{StaticResource GlassButtonTemplate}"
                                     FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0"
                                     ToolTip="https://magnit.help/paa8d022b">
-                                <TextBlock Text="Сайт VPN: magnit.help/paa8d022b" Foreground="#FFFFFFFF" FontSize="12" FontWeight="SemiBold"
-                                           Effect="{StaticResource CrispTextShadow}"/>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                    <Canvas Width="12" Height="12" Margin="0,0,6,0" VerticalAlignment="Center">
+                                        <Ellipse Width="11" Height="11" Canvas.Left="0.5" Canvas.Top="0.5" Stroke="#C2EAFF" StrokeThickness="1.2"/>
+                                        <Ellipse Width="5" Height="11" Canvas.Left="3.5" Canvas.Top="0.5" Stroke="#C2EAFF" StrokeThickness="1.05"/>
+                                        <Line X1="0.8" Y1="6" X2="11.2" Y2="6" Stroke="#C2EAFF" StrokeThickness="1.1"/>
+                                    </Canvas>
+                                    <TextBlock Text="Сайт ↗" Foreground="#F5FFFFFF" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </StackPanel>
                             </Button>
-                        </Grid>
+                        </StackPanel>
                     </Grid>
 
                     <!-- Subtle bottom hint -->
-                    <TextBlock VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,2"
-                               Foreground="#E6FFFFFF" FontSize="11"
-                               Effect="{StaticResource CrispTextShadow}"
-                               Text="Резервная копия оригиналов сохраняется автоматически · Для использования Antigravity нужен VPN"/>
+                    <TextBlock VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,4"
+                               Foreground="#8ADCEBFF" FontSize="11.5"
+                               Text="Резервная копия оригиналов сохраняется автоматически"/>
                 </Grid>
 
                 <!-- Auto-detection failure prompt menu -->
                 <Border x:Name="NotFoundOverlay" Visibility="Collapsed" CornerRadius="30"
-                        Background="#D6040814" BorderBrush="#99FFFFFF" BorderThickness="1">
-                    <Grid x:Name="NotFoundCardShell" Margin="22,22,22,20" Effect="{StaticResource AmbientTextHalo}">
-                        <Button Width="32" Height="32" HorizontalAlignment="Right" VerticalAlignment="Top" Cursor="Hand"
+                        Background="#D6040814" BorderBrush="#66FFFFFF" BorderThickness="1">
+                    <Grid x:Name="NotFoundCardShell" Margin="28,24,28,18">
+                        <Button Width="34" Height="34" Margin="0,8,0,0" HorizontalAlignment="Right" VerticalAlignment="Top" Cursor="Hand"
                                 x:Name="ModalCloseBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0" ToolTip="Закрыть">
-                            <TextBlock Text="✕" Foreground="#FFFFFFFF" FontSize="12.5" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                            <Path Width="10" Height="10" Stroke="#E6F2FF" StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform"
+                                  Data="M 1,1 L 9,9 M 9,1 L 1,9"/>
                         </Button>
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460" Margin="10,6,10,6">
                             <Border Width="50" Height="50" CornerRadius="16" HorizontalAlignment="Center"
@@ -2094,30 +2195,27 @@ $winTitle = "Antigravity $($script:ExpectedVersion) — Liquid Glass"
                                     </LinearGradientBrush>
                                 </Border.Background>
                                 <TextBlock Text="!" Foreground="#FFFFFFFF" FontSize="24" FontWeight="Bold"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                                           Effect="{StaticResource CrispTextShadow}"/>
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <TextBlock Text="Расположение Antigravity не найдено" Foreground="#FFFFFFFF"
                                        FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                       TextAlignment="Center" Effect="{StaticResource CrispTextShadow}"/>
+                                       TextAlignment="Center"/>
                             <TextBlock Text="Автоматически определить путь к Antigravity при запуске не удалось. Выберите папку установки вручную (где находится файл Antigravity.exe)."
-                                       Foreground="#E6F2FF" FontSize="13" TextWrapping="Wrap" TextAlignment="Center"
-                                       Margin="0,10,0,0" Effect="{StaticResource CrispTextShadow}"/>
+                                       Foreground="#D6ECFF" FontSize="13" TextWrapping="Wrap" TextAlignment="Center"
+                                       Margin="0,10,0,0"/>
                             <TextBlock x:Name="ModalHintText" Visibility="Collapsed"
                                        Foreground="#FFD60A" FontSize="12" TextWrapping="Wrap" TextAlignment="Center"
-                                       Margin="0,12,0,0" Effect="{StaticResource CrispTextShadow}"/>
+                                       Margin="0,12,0,0"/>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,22,0,0">
-                                <Button Width="212" Height="46" Cursor="Hand"
+                                <Button Width="208" Height="44" Cursor="Hand"
                                         x:Name="ModalBrowseBtn" Template="{StaticResource GlassButtonTemplate}"
                                         FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                                    <TextBlock Text="Выбрать папку…" Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"
-                                               Effect="{StaticResource CrispTextShadow}"/>
+                                    <TextBlock Text="Выбрать папку" Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"/>
                                 </Button>
-                                <Button Width="182" Height="46" Margin="14,0,0,0" Cursor="Hand"
+                                <Button Width="160" Height="44" Margin="12,0,0,0" Cursor="Hand"
                                         x:Name="ModalManualBtn" Template="{StaticResource GlassButtonTemplate}"
                                         FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                                    <TextBlock Text="Указать вручную" Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"
-                                               Effect="{StaticResource CrispTextShadow}"/>
+                                    <TextBlock Text="Указать вручную" Foreground="#EBF4FF" FontSize="13.5" FontWeight="SemiBold"/>
                                 </Button>
                             </StackPanel>
                         </StackPanel>
@@ -2127,53 +2225,50 @@ $winTitle = "Antigravity $($script:ExpectedVersion) — Liquid Glass"
                 <!-- iOS 27 Liquid Glass result & confirmation modal -->
                 <Grid x:Name="ResultOverlay" Visibility="Collapsed">
                     <Border CornerRadius="30" Background="#B202050D"/>
-                    <Grid x:Name="ResultCardShell" Width="500" Height="290" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Grid x:Name="ResultCardShell" Width="480" Height="276" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Image x:Name="ResultCardImg" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
                         <Button Width="32" Height="32" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,16,0" Cursor="Hand"
                                 x:Name="ResultCloseBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0" ToolTip="Закрыть">
-                            <TextBlock Text="✕" Foreground="#FFFFFFFF" FontSize="12.5" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
+                            <Path Width="10" Height="10" Stroke="#E6F2FF" StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform"
+                                  Data="M 1,1 L 9,9 M 9,1 L 1,9"/>
                         </Button>
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="436" Margin="28,18,28,74">
-                            <Border x:Name="ResultIconBadge" Width="52" Height="52" CornerRadius="17" HorizontalAlignment="Center"
-                                    BorderThickness="1" BorderBrush="#99FFFFFF" Margin="0,0,0,14">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420" Margin="28,16,28,70">
+                            <Border x:Name="ResultIconBadge" Width="50" Height="50" CornerRadius="16" HorizontalAlignment="Center"
+                                    BorderThickness="1" BorderBrush="#99FFFFFF" Margin="0,0,0,12">
                                 <Border.Background>
                                     <LinearGradientBrush x:Name="ResultBadgeBrush" StartPoint="0,0" EndPoint="1,1">
                                         <GradientStop Color="#E634C759" Offset="0"/>
                                         <GradientStop Color="#E600C7BE" Offset="1"/>
                                     </LinearGradientBrush>
                                 </Border.Background>
-                                <TextBlock x:Name="ResultIconGlyph" Text="✓" Foreground="#FFFFFFFF" FontSize="24" FontWeight="Bold"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                                           Effect="{StaticResource CrispTextShadow}"/>
+                                <TextBlock x:Name="ResultIconGlyph" Text="✓" Foreground="#FFFFFFFF" FontSize="23" FontWeight="Bold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <TextBlock x:Name="ResultTitleText" Text="Готово" Foreground="#FFFFFFFF"
                                        FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                       TextAlignment="Center" Effect="{StaticResource CrispTextShadow}"/>
+                                       TextAlignment="Center"/>
                             <TextBlock x:Name="ResultMessageText" Text=""
-                                       Foreground="#EBF4FF" FontSize="13.2" LineHeight="18.5" TextWrapping="Wrap" TextAlignment="Center"
-                                       MaxHeight="88" TextTrimming="CharacterEllipsis"
-                                       Margin="0,10,0,0" Effect="{StaticResource CrispTextShadow}"/>
+                                       Foreground="#DCF0FF" FontSize="13" LineHeight="18.5" TextWrapping="Wrap" TextAlignment="Center"
+                                       MaxHeight="84" TextTrimming="CharacterEllipsis"
+                                       Margin="0,8,0,0"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,22">
-                            <Button Width="208" Height="46" Cursor="Hand"
+                            <Button Width="208" Height="44" Cursor="Hand"
                                     x:Name="ResultOkBtn" Template="{StaticResource GlassButtonTemplate}"
                                     FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                                <TextBlock Text="ОК" Foreground="#FFFFFFFF" FontSize="14.5" FontWeight="SemiBold"
-                                           Effect="{StaticResource CrispTextShadow}"/>
+                                <TextBlock Text="ОК" Foreground="#FFFFFFFF" FontSize="14.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Width="212" Height="46" Cursor="Hand" Visibility="Collapsed"
+                            <Button Width="208" Height="44" Cursor="Hand" Visibility="Collapsed"
                                     x:Name="ResultYesBtn" Template="{StaticResource GlassButtonTemplate}"
                                     FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                                <TextBlock Text="Открыть и удалить" Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"
-                                           Effect="{StaticResource CrispTextShadow}"/>
+                                <TextBlock x:Name="ResultYesText" Text="Открыть и удалить" Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Width="168" Height="46" Margin="14,0,0,0" Cursor="Hand" Visibility="Collapsed"
+                            <Button Width="160" Height="44" Margin="12,0,0,0" Cursor="Hand" Visibility="Collapsed"
                                     x:Name="ResultNoBtn" Template="{StaticResource GlassButtonTemplate}"
                                     FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                                <TextBlock Text="Позже" Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"
-                                           Effect="{StaticResource CrispTextShadow}"/>
+                                <TextBlock x:Name="ResultNoText" Text="Позже" Foreground="#EBF4FF" FontSize="14" FontWeight="SemiBold"/>
                             </Button>
                         </StackPanel>
                     </Grid>
@@ -2198,7 +2293,11 @@ $InstallBtn = $win.FindName('InstallBtn')
 $RestoreBtn = $win.FindName('RestoreBtn')
 $PathBox = $win.FindName('PathBox'); $PathBox.Text = $targetDir
 $StatusDot = $win.FindName('StatusDot')
+$StatusDotGlow = $win.FindName('StatusDotGlow')
 $StatusText = $win.FindName('StatusText')
+$StatusBadge = $win.FindName('StatusBadge')
+$StatusBadgeText = $win.FindName('StatusBadgeText')
+$StatusSubText = $win.FindName('StatusSubText')
 $BusyBar = $win.FindName('BusyBar')
 $NotFoundOverlay = $win.FindName('NotFoundOverlay')
 $NotFoundCardShell = $win.FindName('NotFoundCardShell')
@@ -2219,6 +2318,8 @@ $ResultMessageText = $win.FindName('ResultMessageText')
 $ResultOkBtn = $win.FindName('ResultOkBtn')
 $ResultYesBtn = $win.FindName('ResultYesBtn')
 $ResultNoBtn = $win.FindName('ResultNoBtn')
+$ResultYesText = $win.FindName('ResultYesText')
+$ResultNoText = $win.FindName('ResultNoText')
 
 $CloseBtn.Tag       = [pscustomobject]@{ Normal = $btnCloseNorm; Hover = $btnCloseHov; Pressed = $btnClosePress }
 $ModalCloseBtn.Tag  = [pscustomobject]@{ Normal = $btnCloseNorm; Hover = $btnCloseHov; Pressed = $btnClosePress }
@@ -2226,8 +2327,8 @@ $ConflictsBtn.Tag   = [pscustomobject]@{ Normal = $btnConflictsNorm; Hover = $bt
 $BrowseBtn.Tag      = [pscustomobject]@{ Normal = $btnMiniNorm;  Hover = $btnMiniHov;  Pressed = $btnMiniPress }
 $InstallBtn.Tag     = [pscustomobject]@{ Normal = $btnPriNorm;   Hover = $btnPriHov;   Pressed = $btnPriPress }
 $RestoreBtn.Tag     = [pscustomobject]@{ Normal = $btnSecNorm;   Hover = $btnSecHov;   Pressed = $btnSecPress }
-$ModalBrowseBtn.Tag = [pscustomobject]@{ Normal = $btnPriNorm;   Hover = $btnPriHov;   Pressed = $btnPriPress }
-$ModalManualBtn.Tag = [pscustomobject]@{ Normal = $btnSecNorm;   Hover = $btnSecHov;   Pressed = $btnSecPress }
+$ModalBrowseBtn.Tag = [pscustomobject]@{ Normal = $btnResultYesNorm; Hover = $btnResultYesHov; Pressed = $btnResultYesPress }
+$ModalManualBtn.Tag = [pscustomobject]@{ Normal = $btnResultNoNorm;  Hover = $btnResultNoHov;  Pressed = $btnResultNoPress }
 $VpnTgBtn.Tag       = [pscustomobject]@{ Normal = $btnVpnTgNorm; Hover = $btnVpnTgHov; Pressed = $btnVpnTgPress }
 $VpnWebBtn.Tag      = [pscustomobject]@{ Normal = $btnVpnWebNorm; Hover = $btnVpnWebHov; Pressed = $btnVpnWebPress }
 $ResultCloseBtn.Tag = [pscustomobject]@{ Normal = $btnResultClsNorm; Hover = $btnResultClsHov; Pressed = $btnResultClsPress }
@@ -2271,8 +2372,8 @@ function Show-ResultModal([string]$Title, [string]$Message, [bool]$IsError = $fa
         $ResultOkBtn.Visibility = 'Collapsed'
         $ResultYesBtn.Visibility = 'Visible'
         $ResultNoBtn.Visibility = 'Visible'
-        $ResultYesBtn.Content.Text = $YesText
-        $ResultNoBtn.Content.Text = $NoText
+        $ResultYesText.Text = $YesText
+        $ResultNoText.Text = $NoText
     } else {
         $ResultOkBtn.Visibility = 'Visible'
         $ResultYesBtn.Visibility = 'Collapsed'
@@ -2351,19 +2452,55 @@ $win.Add_Closing({
     }
 })
 
+$script:BrushConv = New-Object System.Windows.Media.BrushConverter
+function Set-StatusView([string]$DotHex, [string]$Title, [string]$SubText, [string]$Badge = '', [string]$BadgeTone = 'ok', [bool]$WarnSub = $false) {
+    $StatusDot.Fill = $script:BrushConv.ConvertFromString($DotHex)
+    if ($null -ne $StatusDotGlow) {
+        $StatusDotGlow.Color = [System.Windows.Media.ColorConverter]::ConvertFromString($DotHex)
+    }
+    $StatusText.Text = $Title
+    $StatusSubText.Text = $SubText
+    $StatusSubText.Foreground = $script:BrushConv.ConvertFromString($(if ($WarnSub) { '#FFD479' } else { '#9ED8E8FF' }))
+    if ([string]::IsNullOrWhiteSpace($Badge)) {
+        $StatusBadge.Visibility = 'Collapsed'
+    } else {
+        switch ($BadgeTone) {
+            'neutral' {
+                $StatusBadge.Background = $script:BrushConv.ConvertFromString('#22FFFFFF')
+                $StatusBadge.BorderBrush = $script:BrushConv.ConvertFromString('#40FFFFFF')
+                $StatusBadgeText.Foreground = $script:BrushConv.ConvertFromString('#D8ECFF')
+            }
+            'warn' {
+                $StatusBadge.Background = $script:BrushConv.ConvertFromString('#2EFF9F0A')
+                $StatusBadge.BorderBrush = $script:BrushConv.ConvertFromString('#66FF9F0A')
+                $StatusBadgeText.Foreground = $script:BrushConv.ConvertFromString('#FFD479')
+            }
+            default {
+                $StatusBadge.Background = $script:BrushConv.ConvertFromString('#2630D158')
+                $StatusBadge.BorderBrush = $script:BrushConv.ConvertFromString('#5530D158')
+                $StatusBadgeText.Foreground = $script:BrushConv.ConvertFromString('#86F4A3')
+            }
+        }
+        $StatusBadgeText.Text = $Badge
+        $StatusBadge.Visibility = 'Visible'
+    }
+}
+
 $script:LastStatusTicks = [Environment]::TickCount
 function Apply-StatusResult($st) {
     $script:LastStatusTicks = [Environment]::TickCount
     if ($st.Ok) {
-        $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#30D158')
-        $StatusText.Text = $st.Text + '. Закройте Antigravity перед изменением.'
+        $isRun = (@(Get-RunningAntigravityProcesses $PathBox.Text.Trim())).Count -gt 0
+        $dotHex = if ($isRun) { '#FF9F0A' } elseif ($st.BadgeTone -eq 'ok') { '#30D158' } else { '#64D2FF' }
+        $subMsg = if ($isRun) { 'Antigravity сейчас запущен — закройте перед изменением' } else { 'Закройте Antigravity перед внесением изменений' }
+        $titleText = if (-not [string]::IsNullOrWhiteSpace($st.Title)) { $st.Title } else { $st.Text }
+        Set-StatusView $dotHex $titleText $subMsg ([string]$st.Badge) ([string]$st.BadgeTone) $isRun
     } else {
-        $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#FF9F0A')
-        $StatusText.Text = $st.Text
+        Set-StatusView '#FF9F0A' 'Требуется внимание' $st.Text '' 'warn' $false
     }
 }
 function Update-LiveStatus {
-    Apply-StatusResult (Get-InstallStatus $PathBox.Text.Trim())
+    Apply-StatusResult (Get-InstallStatus $PathBox.Text.Trim() ([bool]$WithRussian))
 }
 $script:StatusWorker = $null
 $script:PendingStatusRefresh = $false
@@ -2408,7 +2545,7 @@ function Start-LiveStatusCheck {
         $ps = [PowerShell]::Create()
         $ps.RunspacePool = $pool
         [void]$ps.AddScript({
-            param($helperCode, $expVer, $regBuilds, $regOrig, $regPatch, $asarOrig, $asarRu, $asarPrevRu, $appDir)
+            param($helperCode, $expVer, $regBuilds, $regOrig, $regPatch, $asarOrig, $asarRu, $asarPrevRu, $appDir, $ruMode)
             $ErrorActionPreference = 'Stop'
             $script:ExpectedVersion = $expVer
             $script:RegionBuilds = $regBuilds
@@ -2418,8 +2555,8 @@ function Start-LiveStatusCheck {
             $script:AsarRussian = $asarRu
             $script:AsarPrevRussian = $asarPrevRu
             . ([scriptblock]::Create($helperCode))
-            return (Get-InstallStatus $appDir)
-        }).AddArgument($script:StatusHelperScript).AddArgument($script:ExpectedVersion).AddArgument($script:RegionBuilds).AddArgument($script:RegionOriginal).AddArgument($script:RegionPatched).AddArgument($script:AsarOriginal).AddArgument($script:AsarRussian).AddArgument($script:AsarPrevRussian).AddArgument($curPath)
+            return (Get-InstallStatus $appDir ([bool]$ruMode))
+        }).AddArgument($script:StatusHelperScript).AddArgument($script:ExpectedVersion).AddArgument($script:RegionBuilds).AddArgument($script:RegionOriginal).AddArgument($script:RegionPatched).AddArgument($script:AsarOriginal).AddArgument($script:AsarRussian).AddArgument($script:AsarPrevRussian).AddArgument($curPath).AddArgument([bool]$WithRussian)
         $handle = $ps.BeginInvoke()
         $script:StatusWorker = @{ Ps = $ps; Pool = $pool; Handle = $handle }
         $script:StatusTimer.Start()
@@ -2427,8 +2564,7 @@ function Start-LiveStatusCheck {
         Update-LiveStatus
     }
 }
-$StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#64D2FF')
-$StatusText.Text = 'Проверка состояния Antigravity…'
+Set-StatusView '#64D2FF' "Antigravity $($script:ExpectedVersion)" 'Проверка состояния Antigravity…' '' 'neutral' $false
 $PathBox.Add_LostFocus({ if ($null -eq $script:Worker) { Start-LiveStatusCheck } })
 $win.Add_Activated({
     if ($null -eq $script:Worker -and $ResultOverlay.Visibility -ne 'Visible' -and $NotFoundOverlay.Visibility -ne 'Visible') {
@@ -2457,8 +2593,7 @@ function Select-AntigravityFolder {
         $normalized = Resolve-AntigravityDirCandidate $picked
         if (-not [string]::IsNullOrWhiteSpace($normalized)) { $picked = $normalized }
         $PathBox.Text = $picked
-        $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#64D2FF')
-        $StatusText.Text = 'Проверка состояния Antigravity…'
+        Set-StatusView '#64D2FF' "Antigravity $($script:ExpectedVersion)" 'Проверка состояния Antigravity…' '' 'neutral' $false
         Start-LiveStatusCheck
         return $picked
     }
@@ -2551,15 +2686,13 @@ $script:Timer.Add_Tick({
         $out = $w.Ps.EndInvoke($w.Handle)
         $msg = ($out | Select-Object -Last 1)
         if ([string]::IsNullOrWhiteSpace($msg)) { $msg = 'Операция завершена.' }
-        $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#30D158')
-        $StatusText.Text = $msg
+        Set-StatusView '#30D158' 'Готово' $msg '' 'ok' $false
         $script:LastStatusTicks = [Environment]::TickCount
         Show-ResultModal 'Готово' $msg $false
     } catch {
         $errMsg = $_.Exception.InnerException.Message
         if ([string]::IsNullOrWhiteSpace($errMsg)) { $errMsg = $_.Exception.Message }
-        $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#FF453A')
-        $StatusText.Text = $errMsg
+        Set-StatusView '#FF453A' 'Ошибка операции' $errMsg '' 'warn' $true
         $script:LastStatusTicks = [Environment]::TickCount
         Show-ResultModal 'Не удалось выполнить действие' $errMsg $true
     } finally {
@@ -2584,8 +2717,8 @@ function Start-Action([bool]$rollback) {
     }
     $chosen = $PathBox.Text.Trim()
     Set-Busy $true
-    $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#64D2FF')
-    $StatusText.Text = if ($rollback) { 'Восстановление исходных файлов…' } elseif ($WithRussian) { 'Проверка файлов и сборка русского перевода…' } else { 'Применение регионального патча…' }
+    $opMsg = if ($rollback) { 'Восстановление исходных файлов…' } elseif ($WithRussian) { 'Проверка файлов и сборка русского перевода…' } else { 'Применение регионального патча…' }
+    Set-StatusView '#64D2FF' 'Выполнение операции…' $opMsg '' 'neutral' $false
 
     try {
         $pool = [RunspaceFactory]::CreateRunspacePool(1, 1)
@@ -2604,8 +2737,7 @@ function Start-Action([bool]$rollback) {
         $script:Timer.Start()
     } catch {
         Set-Busy $false
-        $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#FF453A')
-        $StatusText.Text = $_.Exception.Message
+        Set-StatusView '#FF453A' 'Ошибка запуска' $_.Exception.Message '' 'warn' $true
         Show-ResultModal 'Не удалось выполнить действие' $_.Exception.Message $true
     }
 }
@@ -2677,12 +2809,10 @@ function Request-Action([bool]$rollback) {
         $actionWord = if ($rollback) { 'восстановлением оригинальных файлов' } else { 'установкой патча' }
         $msg = "У вас сейчас открыт или работает в фоне Antigravity (процессов: $($running.Count)).`r`nЗакройте все процессы Antigravity перед $actionWord."
         $onCloseAndRun = {
-            $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#64D2FF')
-            $StatusText.Text = 'Завершение процессов Antigravity…'
+            Set-StatusView '#64D2FF' 'Завершение процессов…' 'Закрытие запущенных процессов Antigravity…' '' 'neutral' $false
             $closedOk = Stop-AntigravityProcesses $chosen
             if (-not $closedOk) {
-                $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#FF453A')
-                $StatusText.Text = 'Не удалось автоматически закрыть все процессы Antigravity.'
+                Set-StatusView '#FF453A' 'Ошибка завершения' 'Не удалось автоматически закрыть все процессы Antigravity.' '' 'warn' $true
                 Show-ResultModal 'Не удалось закрыть Antigravity' 'Некоторые фоновые процессы Antigravity не удалось остановить. Закройте Antigravity вручную и попробуйте снова.' $true
                 return
             }

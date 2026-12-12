@@ -1,8 +1,9 @@
 {
   "version": "2.40.0",
   "app_asar_original_sha256": "2b9919d7afadf9209fecbdff9ec967cd601a68fc562a14521ad866a99270e396",
-  "app_asar_russian_sha256": "dad753c40cff7869a2c12804582a7ebfdffe7cb45d18631d7f519df444bf1dae",
+  "app_asar_russian_sha256": "e094ccef5709ac415ebb60be7b39820eb1b01b8808e3bde786b3b822134d41eb",
   "app_asar_prev_russian_sha256": [
+    "dad753c40cff7869a2c12804582a7ebfdffe7cb45d18631d7f519df444bf1dae",
     "e849a0296aac752e46fda2428b7e112fdefc53d34999eb008e497ea54a5fb252",
     "25b3065429a97ce87783cb72c15faae1c1671fca7602c5f2afc1fda4e1751e49",
     "b9a7c3cd86475a0747fd817d433a6e1d770620f0fb95bac652907321e93a856e",
