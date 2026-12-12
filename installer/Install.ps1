@@ -510,13 +510,13 @@ public static class LiquidGlassRenderer {
         int state = variant % 3; // 0=normal, 1=hover, 2=pressed
         double bevel = Math.Min(13.0 * scale, hh * 0.58);
 
-        double tR = primary ? 10.0 : 244.0;
-        double tG = primary ? 132.0 : 249.0;
+        double tR = primary ? 12.0 : 210.0;
+        double tG = primary ? 136.0 : 236.0;
         double tB = 255.0;
         double tA = primary
-            ? (state == 1 ? 0.42 : (state == 2 ? 0.24 : 0.30))
-            : (state == 1 ? 0.14 : (state == 2 ? 0.02 : 0.055));
-        double boost = state == 1 ? 0.90 : (state == 2 ? -0.10 : 0.30);
+            ? (state == 1 ? 0.40 : (state == 2 ? 0.24 : 0.30))
+            : (state == 1 ? 0.075 : (state == 2 ? 0.01 : 0.025));
+        double boost = state == 1 ? 0.52 : (state == 2 ? -0.14 : 0.12);
 
         Parallel.For(0, ph, ParallelOpts(), y => {
             for (int x = 0; x < pw; x++) {
@@ -539,8 +539,8 @@ public static class LiquidGlassRenderer {
 
                 double gr, gg2, gb;
                 RenderGlassPixel(rawBg, microBg, sw, sh, offX + x, offY + y, d, nx, ny, vy, scale,
-                    bevel, (primary ? 13.0 : 12.0) * scale, 4.5 * scale,
-                    tR, tG, tB, tA, boost, 0.14, out gr, out gg2, out gb);
+                    bevel, (primary ? 13.0 : 12.0) * scale, 3.8 * scale,
+                    tR, tG, tB, tA, boost, primary ? 0.28 : 0.48, out gr, out gg2, out gb);
 
                 int ri = (int)Math.Round(gr); if (ri < 0) ri = 0; if (ri > 255) ri = 255;
                 int gi = (int)Math.Round(gg2); if (gi < 0) gi = 0; if (gi > 255) gi = 255;
@@ -647,8 +647,8 @@ public static class LiquidGlassRenderer {
         float[] rawBg = BuildWallpaper(pw, ph, kitRoot);
         float[] microBg = null;
         float[] pillBg = null;
-        int microRad = Math.Max(2, (int)Math.Round(2.0 * scale));
-        int pillRad = Math.Max(5, (int)Math.Round(5.5 * scale));
+        int microRad = Math.Max(2, (int)Math.Round(1.8 * scale));
+        int pillRad = Math.Max(3, (int)Math.Round(3.4 * scale));
         Parallel.Invoke(ParallelOpts(),
             () => { microBg = MicroBlurWallpaper(rawBg, pw, ph, microRad); },
             () => { pillBg = MicroBlurWallpaper(rawBg, pw, ph, pillRad); }
@@ -690,8 +690,8 @@ public static class LiquidGlassRenderer {
         float[] rawBg = BuildWallpaper(pw, ph, kitRoot);
         float[] microBg = null;
         float[] pillBg = null;
-        int microRad = Math.Max(2, (int)Math.Round(2.0 * scale));
-        int pillRad = Math.Max(5, (int)Math.Round(5.5 * scale));
+        int microRad = Math.Max(2, (int)Math.Round(1.8 * scale));
+        int pillRad = Math.Max(3, (int)Math.Round(3.4 * scale));
         Parallel.Invoke(ParallelOpts(),
             () => { microBg = MicroBlurWallpaper(rawBg, pw, ph, microRad); },
             () => { pillBg = MicroBlurWallpaper(rawBg, pw, ph, pillRad); }
@@ -905,8 +905,8 @@ public sealed class LiquidWaterSession {
 
         byte[] src = Btn.IsPressed ? _pressPx : (Btn.IsMouseOver ? _hovPx : _normPx);
         byte[] dst = _frame;
-        float refractPx = 3.8f * _scale;
-        float dispPx = 1.15f * _scale;
+        float refractPx = 4.2f * _scale;
+        float dispPx = 0.55f * _scale;
 
         for (int y = 0; y < h; y++) {
             int row = y * w;
@@ -924,8 +924,8 @@ public sealed class LiquidWaterSession {
                     continue;
                 }
 
-                float nx = (curr[i - 1] - curr[i + 1]) * 0.52f;
-                float ny = (curr[i - w] - curr[i + w]) * 0.52f;
+                float nx = (curr[i - 1] - curr[i + 1]) * 0.54f;
+                float ny = (curr[i - w] - curr[i + w]) * 0.54f;
                 float slope2 = nx * nx + ny * ny;
                 if (slope2 < 0.0001f) {
                     dst[p] = src[p]; dst[p + 1] = src[p + 1]; dst[p + 2] = src[p + 2]; dst[p + 3] = src[p + 3];
@@ -934,7 +934,7 @@ public sealed class LiquidWaterSession {
 
                 // Keep outer 1px crystal bezel intact without tearing chromatic edge pixels
                 bool nearRim = (mask[i - 2] < 240 || mask[i + 2] < 240 || mask[i - 2 * w] < 240 || mask[i + 2 * w] < 240);
-                float rMul = nearRim ? 0.25f : 1.0f;
+                float rMul = nearRim ? 0.20f : 1.0f;
                 float sx = x + nx * refractPx * rMul;
                 float sy = y + ny * refractPx * rMul;
                 float dxCh = nx * dispPx * rMul;
@@ -944,27 +944,37 @@ public sealed class LiquidWaterSession {
                 double g = SampleChan(src, w, h, sx, sy, 1);
                 double r = SampleChan(src, w, h, sx + dxCh, sy + dyCh, 2);
 
-                // 3D directional water lighting + Fresnel catchlight + leeward trough depth + caustic crest focus
+                // Realistic crystal-water shading: tight pinpoint wet specular, subtle aqua-teal water column tint, cool sky Fresnel
+                double slopeMag = Math.Sqrt(slope2);
                 double invLen = 1.0 / Math.Sqrt(slope2 + 1.0);
                 double nzx = nx * invLen;
                 double nzy = ny * invLen;
                 double nzz = invLen;
 
-                double fresnel = Math.Pow(1.0 - nzz, 2.2) * 0.48;
-                double lightDot = -nzx * 0.58 - nzy * 0.81;
-                double spec = lightDot > 0.0 ? Math.Pow(lightDot, 4.2) * Math.Min(1.0, Math.Sqrt(slope2) * 0.42) : 0.0;
-                double shadow = lightDot < 0.0 ? (-lightDot) * Math.Min(0.24, Math.Sqrt(slope2) * 0.08) : 0.0;
+                double fresnel = Math.Pow(1.0 - nzz, 2.8) * 0.36;
+                double lightDot = -nzx * 0.56 - nzy * 0.83;
+                double specSharp = lightDot > 0.0 ? Math.Pow(lightDot, 9.0) * Math.Min(1.0, slopeMag * 0.50) : 0.0;
+                double specBroad = lightDot > 0.0 ? Math.Pow(lightDot, 2.6) * Math.Min(0.45, slopeMag * 0.16) : 0.0;
+                double shadow = lightDot < 0.0 ? (-lightDot) * Math.Min(0.28, slopeMag * 0.10) : 0.0;
 
                 float lap = curr[i] - (curr[i - 1] + curr[i + 1] + curr[i - w] + curr[i + w]) * 0.25f;
-                double caustic = lap > 0.0f ? Math.Min(1.0, lap * 0.34) * 0.42 : 0.0;
+                double caustic = lap > 0.0f ? Math.Min(1.0, lap * 0.30) * 0.28 : 0.0;
+
+                // Subtle physical H2O optical absorption & teal-blue water tint inside deep wave troughs
+                double waterTint = Math.Min(0.11, slopeMag * 0.035 + (curr[i] < 0.0f ? -curr[i] * 0.012 : 0.0));
+                r = r * (1.0 - waterTint) + 18.0 * waterTint;
+                g = g * (1.0 - waterTint) + 128.0 * waterTint;
+                b = b * (1.0 - waterTint) + 178.0 * waterTint;
 
                 double shade = 1.0 - shadow;
                 r = r * shade; g = g * shade; b = b * shade;
 
-                double addLight = spec * 245.0 + fresnel * 165.0 + caustic * 105.0;
-                r += addLight * 0.86;
-                g += addLight * 0.96;
-                b += addLight * 1.08;
+                // Specular wet glints are clean crisp white; Fresnel sky reflection is natural cool sky blue
+                double wetHighlight = specSharp * 235.0 + specBroad * 95.0 + caustic * 78.0;
+                double skyGlow = fresnel * 145.0;
+                r += wetHighlight * 0.96 + skyGlow * 0.72;
+                g += wetHighlight * 0.99 + skyGlow * 0.90;
+                b += wetHighlight * 1.00 + skyGlow * 1.04;
 
                 int ri = (int)(r + 0.5); if (ri < 0) ri = 0; else if (ri > 255) ri = 255;
                 int gi = (int)(g + 0.5); if (gi < 0) gi = 0; else if (gi > 255) gi = 255;
