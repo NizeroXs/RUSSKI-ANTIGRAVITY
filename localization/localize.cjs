@@ -53,8 +53,21 @@ function build(bytes) {
     const translate = value => dictionary.get(value) ?? value;
     const text = Object.fromEntries(dictionary);
     const {dialogs, menu, $schema, allowSourceEqual, ...restBase} = base;
+    const baseMetadataSources = Array.isArray(restBase.localReviewUi?.metadataSources)
+        ? restBase.localReviewUi.metadataSources
+        : [];
+    const extraMetadataSources = Object.keys(reviewed).filter(k =>
+        k.length >= 48 && (
+            /\bskill\b|\/swarm\b|Unreal Engine|scheduled background automations|Antigravity conversations programmatically/i.test(k)
+        )
+    );
+    const mergedMetadataSources = [...new Set([...baseMetadataSources, ...extraMetadataSources])];
     const locale = {
         ...restBase,
+        localReviewUi: {
+            ...(restBase.localReviewUi || {}),
+            metadataSources: mergedMetadataSources,
+        },
         text,
         punctuationSkipSuffixes: Array.isArray(restBase.punctuationSkipSuffixes) && restBase.punctuationSkipSuffixes.length
             ? [...restBase.punctuationSkipSuffixes]
@@ -105,6 +118,23 @@ function build(bytes) {
                 {pattern:'\\(Low\\)', flags:'gi', template:'(Низкий)'},
                 {pattern:'\\(Minimal\\)', flags:'gi', template:'(Минимальный)'},
             ],
+            quotaModelAndThis240: [
+                {pattern:'^this model$', flags:'i', template:'этой моделью'},
+                {pattern:'\\bOrchestrator\\b', flags:'g', template:'Оркестратор'},
+                {pattern:'\\(Thinking\\)', flags:'gi', template:'(с рассуждениями)'},
+                {pattern:'\\(Extra[- ]High\\)', flags:'gi', template:'(Экстра)'},
+                {pattern:'\\(Max(?:imum)?\\)', flags:'gi', template:'(Максимальный)'},
+                {pattern:'\\(High\\)', flags:'gi', template:'(Высокий)'},
+                {pattern:'\\(Medium\\)', flags:'gi', template:'(Средний)'},
+                {pattern:'\\(Low\\)', flags:'gi', template:'(Низкий)'},
+                {pattern:'\\(Minimal\\)', flags:'gi', template:'(Минимальный)'},
+            ],
+            quotaTail240: [
+                {pattern:'\\s*Your 5-hour usage limit has been reached\\.\\s*It will refresh on (.+?)\\.', flags:'i', template:' 5-часовой лимит использования исчерпан. Он обновится {1}.'},
+                {pattern:'\\s*Your 5-hour usage limit has been reached\\.', flags:'i', template:' 5-часовой лимит использования исчерпан.'},
+                {pattern:"\\s*Your plan's baseline quota will refresh on (.+?)\\.", flags:'i', template:' Базовая квота вашего тарифа обновится {1}.'},
+                {pattern:'\\s*To continue using this model now, enable AI Credit overages\\.', flags:'i', template:' Чтобы продолжить использовать эту модель сейчас, включите доплату кредитами ИИ.'},
+            ],
         },
         patterns: [
             {id:'yourPlanFixed240', pattern:'^Your plan:\\s*(.+)$', flags:'i', template:'Ваш тариф: {1}', replace:{1:'localPlanSuffix240'}},
@@ -151,6 +181,67 @@ function build(bytes) {
             {id:'deleteProjectConversations240', pattern:'^Permanently delete (.+?) including ([\\d,\\u00A0\\u202F ]+) active conversations?\\.?$', flags:'i', pluralGroup:2, templates:{one:'Удалить проект «{1}» навсегда вместе с {2} активным диалогом.',few:'Удалить проект «{1}» навсегда вместе с {2} активными диалогами.',many:'Удалить проект «{1}» навсегда вместе с {2} активными диалогами.',other:'Удалить проект «{1}» навсегда вместе с {2} активными диалогами.'}},
             {id:'imagePreviewNumber240', pattern:'^Open image preview (\\d+) of (\\d+)$', flags:'i', template:'Открыть просмотр изображения {1} из {2}'},
             {id:'videoPreviewNumber240', pattern:'^Open video preview (\\d+) of (\\d+)$', flags:'i', template:'Открыть просмотр видео {1} из {2}'},
+            {id:'diffMoreLines240', pattern:'^\\+(\\d+)\\s+more\\s+lines?$', flags:'i', pluralGroup:1, templates:{one:'+ ещё {1} строка', few:'+ ещё {1} строки', many:'+ ещё {1} строк', other:'+ ещё {1} строк'}},
+            {id:'ellipsisMoreLines240', pattern:'^\\.{3}\\s*(\\d+)\\s+lines?$', flags:'i', pluralGroup:1, templates:{one:'… ещё {1} строка', few:'… ещё {1} строки', many:'… ещё {1} строк', other:'… ещё {1} строк'}},
+            {id:'diffLineStats240', pattern:'^(\\d+)\\s+lines added,\\s*(\\d+)\\s+lines removed$', flags:'i', template:'Добавлено строк: {1}, удалено: {2}'},
+            {id:'filesChangedCount240', pattern:'^(\\d+)\\s+files?\\s+changed$', flags:'i', pluralGroup:1, templates:{one:'Изменён {1} файл', few:'Изменено {1} файла', many:'Изменено {1} файлов', other:'Изменено {1} файлов'}},
+            {id:'tasksRunningCount240', pattern:'^(\\d+)\\s+tasks?\\s+running$', flags:'i', pluralGroup:1, templates:{one:'Выполняется {1} задача', few:'Выполняются {1} задачи', many:'Выполняется {1} задач', other:'Выполняется {1} задач'}},
+            {id:'commentsCount240', pattern:'^(\\d+)\\s+comments?$', flags:'i', pluralGroup:1, templates:{one:'{1} комментарий', few:'{1} комментария', many:'{1} комментариев', other:'{1} комментариев'}},
+            {id:'needingInput240', pattern:'^(\\d+)\\s+needing your input$', flags:'i', template:'Требуют вашего ответа: {1}'},
+            {id:'accountsCount240', pattern:'^(\\d+)\\s+accounts?$', flags:'i', pluralGroup:1, templates:{one:'{1} аккаунт', few:'{1} аккаунта', many:'{1} аккаунтов', other:'{1} аккаунтов'}},
+            {id:'usersCount240', pattern:'^(\\d+)\\s+users?$', flags:'i', pluralGroup:1, templates:{one:'{1} пользователь', few:'{1} пользователя', many:'{1} пользователей', other:'{1} пользователей'}},
+            {id:'rowsOfRows240', pattern:'^([\\d,\\u00A0\\u202F ]+)\\s*/\\s*([\\d,\\u00A0\\u202F ]+)\\s+rows$', flags:'i', template:'{1} / {2} строк'},
+            {id:'rowsCount240', pattern:'^(\\d+)\\s+rows?$', flags:'i', pluralGroup:1, templates:{one:'{1} строка', few:'{1} строки', many:'{1} строк', other:'{1} строк'}},
+            {id:'hiddenHosts240', pattern:'^(\\d+)\\s+hidden hosts?$', flags:'i', pluralGroup:1, templates:{one:'{1} скрытый хост', few:'{1} скрытых хоста', many:'{1} скрытых хостов', other:'{1} скрытых хостов'}},
+            {id:'stepsParens240', pattern:'^\\((\\d+)\\s+steps?\\)$', flags:'i', pluralGroup:1, templates:{one:'({1} шаг)', few:'({1} шага)', many:'({1} шагов)', other:'({1} шагов)'}},
+            {id:'toolsDisabled240', pattern:'^(\\d+)\\s+tools?\\s+disabled$', flags:'i', pluralGroup:1, templates:{one:'Отключён {1} инструмент', few:'Отключены {1} инструмента', many:'Отключено {1} инструментов', other:'Отключено {1} инструментов'}},
+            {id:'toolsEnabled240', pattern:'^(\\d+)\\s+tools?\\s+enabled$', flags:'i', pluralGroup:1, templates:{one:'Включён {1} инструмент', few:'Включены {1} инструмента', many:'Включено {1} инструментов', other:'Включено {1} инструментов'}},
+            {id:'toolsCount240', pattern:'^(\\d+)\\s+tools?$', flags:'i', pluralGroup:1, templates:{one:'{1} инструмент', few:'{1} инструмента', many:'{1} инструментов', other:'{1} инструментов'}},
+            {id:'blockedCount240', pattern:'^(\\d+)\\s+blocked$', flags:'i', template:'Заблокировано: {1}'},
+            {id:'plusMoreShowAll240', pattern:'^\\+(\\d+)\\s+more\\s+\\(Show all\\)$', flags:'i', template:'+ ещё {1} (Показать все)'},
+            {id:'dotPlusMore240', pattern:'^[·•]\\s*\\+(\\d+)\\s+more$', flags:'i', template:'· ещё +{1}'},
+            {id:'andMoreCount240', pattern:'^and\\s+(\\d+)\\s+more$', flags:'i', template:'и ещё {1}'},
+            {id:'showMoreRemaining240', pattern:'^Show\\s+(\\d+)\\s+more\\s+\\((\\d+)\\s+remaining\\)$', flags:'i', template:'Показать ещё {1} (осталось: {2})'},
+            {id:'showMoreDots240', pattern:'^Show\\s+(\\d+)\\s+more\\.\\.\\.$', flags:'i', template:'Показать ещё {1}…'},
+            {id:'showMoreCount240', pattern:'^Show\\s+(\\d+)\\s+more$', flags:'i', template:'Показать ещё {1}'},
+            {id:'seeMoreCount240', pattern:'^See\\s+(\\d+)\\s+more$', flags:'i', template:'Показать ещё {1}'},
+            {id:'showAllHidden240', pattern:'^Show all\\s+\\((\\d+)\\s+hidden\\)$', flags:'i', template:'Показать все (скрыто: {1})'},
+            {id:'showMoreSubagents240', pattern:'^Show\\s+(\\d+)\\s+more\\s+subagents?$', flags:'i', template:'Показать ещё субагентов: {1}'},
+            {id:'showingFirstRefs240', pattern:'^Showing first\\s+(\\d+)\\s+references$', flags:'i', template:'Показаны первые {1} упоминаний'},
+            {id:'maxAttachments240', pattern:'^Maximum\\s+(\\d+)\\s+attachments reached$', flags:'i', template:'Достигнут лимит вложений: {1}'},
+            {id:'voiceSpeed240', pattern:'^Voice Speed,\\s*([\\d.]+)x$', flags:'i', template:'Скорость речи: {1}x'},
+            {id:'pushedCommits240', pattern:'^Pushed\\s+(\\d+)\\s+commits?\\s+to\\s+(.+?)\\.$', flags:'i', pluralGroup:1, templates:{one:'Отправлен {1} коммит в {2}.', few:'Отправлено {1} коммита в {2}.', many:'Отправлено {1} коммитов в {2}.', other:'Отправлено {1} коммитов в {2}.'}},
+            {id:'permissionColon240', pattern:'^Permission:\\s*(.+)$', flags:'i', template:'Разрешение: {1}'},
+            {id:'costSummaryColon240', pattern:'^Cost summary:\\s*(.+)$', flags:'i', template:'Сводка расходов: {1}'},
+            {id:'acceptInvite240', pattern:'^Accept invitation to\\s+(.+)$', flags:'i', template:'Принять приглашение в {1}'},
+            {id:'declineInvite240', pattern:'^Decline invitation to\\s+(.+)$', flags:'i', template:'Отклонить приглашение в {1}'},
+            {id:'hideSidebar240', pattern:'^Hide\\s+(.+?)\\s+from sidebar$', flags:'i', template:'Скрыть «{1}» с боковой панели'},
+            {id:'showSidebar240', pattern:'^Show\\s+(.+?)\\s+in sidebar$', flags:'i', template:'Показать «{1}» на боковой панели'},
+            {id:'moreActionsFor240', pattern:'^More actions for\\s+(.+)$', flags:'i', template:'Дополнительные действия: {1}'},
+            {id:'micBlockedAllow240', pattern:'^Microphone blocked\\.\\s*Allow in\\s+(.+?)\\.$', flags:'i', template:'Микрофон заблокирован. Разрешите доступ в {1}.'},
+            {id:'pageFailedLoad240', pattern:'^Page\\s+(.+?)\\s+failed to load$', flags:'i', template:'Не удалось загрузить страницу {1}'},
+            {id:'failedLoadPage240', pattern:'^Failed to load page\\s+(.+?):\\s*(.+)$', flags:'i', template:'Не удалось загрузить страницу {1}: {2}'},
+            {id:'goToPage240', pattern:'^Go to page\\s+(.+)$', flags:'i', template:'Перейти на страницу {1}'},
+            {id:'stepsDoneShort240', pattern:'^(\\d+)\\s+of\\s+(\\d+)\\s+steps done$', flags:'i', template:'Выполнено шагов: {1} из {2}'},
+            {id:'planStepsDone240', pattern:'^Plan,\\s*(\\d+)\\s+of\\s+(\\d+)\\s+steps done$', flags:'i', template:'План: выполнено шагов {1} из {2}'},
+            {id:'activeAndArchivedConversations240', pattern:'^([\\d,\\u00A0\\u202F ]+)\\s+active conversations?\\s+and\\s+([\\d,\\u00A0\\u202F ]+)\\s+archived conversations?$', flags:'i', template:'{1} активных и {2} архивных диалогов'},
+            {id:'activeConversationsCount240', pattern:'^([\\d,\\u00A0\\u202F ]+)\\s+active conversations?$', flags:'i', pluralGroup:1, templates:{one:'{1} активный диалог', few:'{1} активных диалога', many:'{1} активных диалогов', other:'{1} активных диалогов'}},
+            {id:'archivedConversationsCount240', pattern:'^([\\d,\\u00A0\\u202F ]+)\\s+archived conversations?$', flags:'i', pluralGroup:1, templates:{one:'{1} архивный диалог', few:'{1} архивных диалога', many:'{1} архивных диалогов', other:'{1} архивных диалогов'}},
+            {id:'labelTokensCount240', pattern:'^(.+?):\\s*(\\d+(?:[.,]\\d+)?[KMB]?)\\s+tokens$', flags:'i', template:'{1}: {2} токенов'},
+            {id:'parensTokensCount240', pattern:'^\\((\\d+(?:[.,]\\d+)?[KMB]?)\\s+tokens\\)$', flags:'i', template:'({1} токенов)'},
+            {id:'expiresIn240', pattern:'^,\\s*expires\\s+(.+)$', flags:'i', template:', истекает {1}'},
+            {id:'subagentsCount240', pattern:'^(\\d+)\\s+subagents?$', flags:'i', pluralGroup:1, templates:{one:'{1} субагент', few:'{1} субагента', many:'{1} субагентов', other:'{1} субагентов'}},
+            {id:'waitingCount240', pattern:'^(\\d+)\\s+waiting$', flags:'i', template:'Ожидают: {1}'},
+            {id:'selectedCount240', pattern:'^(\\d+)\\s+selected$', flags:'i', template:'Выбрано: {1}'},
+            {id:'resultsCount240', pattern:'^(\\d+)\\s+results?$', flags:'i', pluralGroup:1, templates:{one:'{1} результат', few:'{1} результата', many:'{1} результатов', other:'{1} результатов'}},
+            {id:'projectsCount240', pattern:'^(\\d+)\\s+projects?$', flags:'i', pluralGroup:1, templates:{one:'{1} проект', few:'{1} проекта', many:'{1} проектов', other:'{1} проектов'}},
+            {id:'aiCreditsMinModel240', pattern:'^You need at least ([\\d,\\u00A0\\u202F ]+) AI Credits to send messages\\. To continue using (.+?) now, purchase more AI Credits\\.(.*)$', flags:'i', pluralGroup:1, templates:{one:'Для отправки сообщений нужен минимум {1} кредит ИИ. Чтобы продолжить работу с {2} сейчас, купите дополнительные кредиты ИИ.{3}', few:'Для отправки сообщений нужно минимум {1} кредита ИИ. Чтобы продолжить работу с {2} сейчас, купите дополнительные кредиты ИИ.{3}', many:'Для отправки сообщений нужно минимум {1} кредитов ИИ. Чтобы продолжить работу с {2} сейчас, купите дополнительные кредиты ИИ.{3}', other:'Для отправки сообщений нужно минимум {1} кредитов ИИ. Чтобы продолжить работу с {2} сейчас, купите дополнительные кредиты ИИ.{3}'}, replace:{2:'quotaModelAndThis240', 3:'quotaTail240'}},
+            {id:'aiCreditsMoreModel240', pattern:'^You need more AI Credits to send messages\\. To continue using (.+?) now, purchase more AI Credits\\.(.*)$', flags:'i', template:'Для отправки сообщений нужно больше кредитов ИИ. Чтобы продолжить работу с {1} сейчас, купите дополнительные кредиты ИИ.{2}', replace:{1:'quotaModelAndThis240', 2:'quotaTail240'}},
+            {id:'quotaFiveHourRefresh240', pattern:'^Your 5-hour usage limit has been reached\\.\\s*It will refresh on (.+?)\\.(.*)$', flags:'i', template:'5-часовой лимит использования исчерпан. Он обновится {1}.{2}', replace:{2:'quotaTail240'}},
+            {id:'quotaFiveHourOnly240', pattern:'^Your 5-hour usage limit has been reached\\.(.*)$', flags:'i', template:'5-часовой лимит использования исчерпан.{1}', replace:{1:'quotaTail240'}},
+            {id:'quotaBaselineRefresh240', pattern:"^Your plan's baseline quota will refresh on (.+?)\\.(.*)$", flags:'i', template:'Базовая квота вашего тарифа обновится {1}.{2}', replace:{2:'quotaTail240'}},
+            {id:'quotaResetModel240', pattern:'^Your quota for (.+?) will reset on (.+?)\\.\\s*Switch to another available model to continue\\.$', flags:'i', template:'Квота для {1} сбросится {2}. Переключитесь на другую доступную модель, чтобы продолжить.', replace:{1:'quotaModelAndThis240'}},
+            {id:'quotaReachedModel240', pattern:'^Your quota for (.+?) has been reached\\.\\s*Switch to another available model to continue\\.$', flags:'i', template:'Квота для {1} исчерпана. Переключитесь на другую доступную модель, чтобы продолжить.', replace:{1:'quotaModelAndThis240'}},
             ...(restBase.patterns || []),
         ],
         inlineMessages: [
@@ -168,22 +259,68 @@ function build(bytes) {
                 template:'Добавьте {1}, чтобы использовать модели Gemini в диалогах на этом компьютере по тарифам API.',
                 slots:[{selector:'a,button,[role="button"],[role="link"]',text:'your Google AI Studio key'}],
             },
+            {
+                id:'deleteProjectInlineWithCounts240',
+                selector:'span:has(>strong),span:has(>b),p:has(>strong),p:has(>b)',
+                source:'Permanently delete {1} including {2}.',
+                template:'Удалить {1} навсегда, включая {2}.',
+                slots:[{selector:'strong, b', translate:true}, {selector:'strong, b', translate:true}],
+            },
+            {
+                id:'deleteProjectInlineNoCounts240',
+                selector:'span:has(>strong),span:has(>b),p:has(>strong),p:has(>b)',
+                source:'Permanently delete {1}.',
+                template:'Удалить {1} навсегда.',
+                slots:[{selector:'strong, b', translate:true}],
+            },
+            {
+                id:'managedByAutomationProject240',
+                selector:'span:has(>strong),span:has(>b),p:has(>strong),p:has(>b)',
+                source:'This project is managed by the {1} automation and can only be deleted by deleting that automation.',
+                template:'Этот проект управляется задачей автоматизации {1}, и удалить его можно только вместе с этой задачей.',
+                slots:[{selector:'strong, b'}],
+            },
+            {
+                id:'managedByAutomationWorkspace240',
+                selector:'span:has(>strong),span:has(>b),p:has(>strong),p:has(>b)',
+                source:'This workspace is managed by the {1} automation and can only be deleted by deleting that automation.',
+                template:'Эта рабочая область управляется задачей автоматизации {1}, и удалить её можно только вместе с этой задачей.',
+                slots:[{selector:'strong, b'}],
+            },
+            {
+                id:'aiCreditsTooltipInline240',
+                selector:'div:has(>a,>button,>[role="button"],>[role="link"]),p:has(>a,>button,>[role="button"],>[role="link"]),span:has(>a,>button,>[role="button"],>[role="link"])',
+                source:"AI Credits are used when you've exceeded your model quota. Keep track of your current AI Credits in the {1}.",
+                template:'Кредиты ИИ расходуются после исчерпания квоты модели. Следить за текущими кредитами ИИ можно во вкладке {1}.',
+                slots:[{selector:'button,a,[role="button"],[role="link"]',text:'Models Tab'}],
+            },
             ...(restBase.inlineMessages || []),
         ],
     };
 
     let engine = fs.readFileSync(path.join(__dirname,'upstream/engine.jsfrag'), 'utf8').replace(/\r\n/g, '\n');
     engine = replaceAnchor(engine, 'const agContentSelector = [', `const agContentSelector = [
-    '[data-testid="user-message-content"]', '[data-testid="agent-response"]',
-    '[data-bubble-side="agent"] :is(p,li,blockquote,pre,code,h1,h2,h3,h4,h5,h6,td,th)',
+    '[data-testid="user-message-content"]',
+    '[data-testid="planner-response-text"]',
+    '[data-testid="progress-update-response-text"]',
+    '[data-testid="agent-message-bubble"]',
+    '.code-block', '.code-line', '.line-content', '[data-line-number]',
+    '[data-testid="vcs-commit-message"]', '[data-testid="markdown-frontmatter"]',
+    '[data-testid="pdf-text-layer"]', '[data-testid="comment-card-text"]',
     '[data-print-root]', '.notebook-markdown-cell', '.msg-body',`);
     engine = replaceAnchor(engine, "    '.xterm',\n", `    '.xterm',
+    '.google-symbols',
     '.material-symbols-outlined',
     '.material-symbols-rounded',
     '.material-symbols-sharp',
     '.material-icons',
     '.codicon',
 `);
+    engine = replaceAnchor(
+        engine,
+        "const agMetadataSelector = '[data-testid=\"customizations-marketplace\"], [data-testid=\"plugin-detail\"], [data-testid=\"menu-option-description\"], [data-testid=\"hover-card-description\"]';",
+        "const agMetadataSelector = '[data-testid=\"customizations-marketplace\"], [data-testid=\"plugin-detail\"], [data-testid=\"menu-option-description\"], [data-testid=\"hover-card-description\"], [data-testid*=\"customization\"], [role=\"dialog\"]';"
+    );
     engine = replaceAnchor(engine, `function agMatchSplitUiText(element) {
     const automationEmpty = element.matches('[data-testid="sidecar-list-empty"] p, p[data-testid="sidecar-list-empty"]');
     const accountPlan = element.matches('div.font-medium');
@@ -200,7 +337,7 @@ function build(bytes) {
     const automationEmpty = element.matches('[data-testid="sidecar-list-empty"] p, p[data-testid="sidecar-list-empty"]');
     const accountPlan = element.matches('div.font-medium');
     const contextUsage = element.matches('[data-testid="context-usage-panel"] span');
-    const genericSplit = !automationEmpty && !accountPlan && !contextUsage && element.matches('span');
+    const genericSplit = !automationEmpty && !accountPlan && !contextUsage && element.matches('span, button');
     if (!automationEmpty && !accountPlan && !contextUsage && !genericSplit) return null;
     const children = [...element.childNodes].filter(node => node.nodeType !== Node.COMMENT_NODE);
     if (children.length < 2 || children.some(node => node.nodeType !== Node.TEXT_NODE)) return null;
@@ -212,14 +349,41 @@ function build(bytes) {
     } else if (accountPlan) {
         if (!/^Your plan[: ]/i.test(source)) return null;
     } else if (genericSplit) {
-        if (!agLookup(source) && !/^(\\d+(?:[.,]\\d+)?)([KMB])?\\s+of\\s+(\\d+(?:[.,]\\d+)?)([KMB])?\\s+tokens$/i.test(source)) return null;
+        if (!agLookup(source) && !agMatchPattern(source)) return null;
     }
     const output = translateString(source, element);
     if (output === source) return null;
     return { groups: [texts], slots: [], segments: [output] };
 }`);
     engine = replaceAnchor(engine, 'agNormalizeInline(node.textContent) !== agNormalizeInline(translateString(spec.text))', 'agNormalizeInline(node.textContent) !== agNormalizeInline(translateString(spec.text, node))');
-    engine = replaceAnchor(engine, 'const translated = translateString(slot.spec.text);', 'const translated = translateString(slot.spec.text, slot.node);');
+    engine = replaceAnchor(engine, `        if (slot.spec.text) {
+            const translated = translateString(slot.spec.text);
+            slot.texts.forEach((entry, index) => {
+                agWriteText(entry.node, entry.source, index === 0 ? translated : '');
+                texts.push(entry.node);
+            });
+        } else {
+            agInlineLiteralSlots.add(slot.node);
+        }`, `        if (slot.spec.text) {
+            const translated = translateString(slot.spec.text, slot.node);
+            slot.texts.forEach((entry, index) => {
+                agWriteText(entry.node, entry.source, index === 0 ? translated : '');
+                texts.push(entry.node);
+            });
+        } else if (slot.spec.translate && slot.texts.length) {
+            const rawSlot = agNormalizeInline(slot.texts.map(entry => entry.source).join(''));
+            const translated = translateString(rawSlot, slot.node);
+            if (translated !== rawSlot) {
+                slot.texts.forEach((entry, index) => {
+                    agWriteText(entry.node, entry.source, index === 0 ? translated : '');
+                    texts.push(entry.node);
+                });
+            } else {
+                agInlineLiteralSlots.add(slot.node);
+            }
+        } else {
+            agInlineLiteralSlots.add(slot.node);
+        }`);
     engine = replaceAnchor(engine, `function isSentenceWithIndependentLink(before, after) {
     if (before.nodeType !== Node.TEXT_NODE || after.nodeType !== Node.ELEMENT_NODE || after.tagName !== 'A') {
         return false;
@@ -236,7 +400,7 @@ function build(bytes) {
     return (agCompleteSentences.has(sentence) || (/[.!?。！？]$/.test(sentence) && Boolean(agMatchPattern(sentence)))) &&
         Boolean(agLookup(label) || agTranslatedLabels.has(label));
 }`);
-    engine = replaceAnchor(engine, "if (sibling.matches('[aria-hidden=\"true\"], svg')) {", "if (sibling.matches('[aria-hidden=\"true\"], svg, .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons, .codicon')) {");
+    engine = replaceAnchor(engine, "if (sibling.matches('[aria-hidden=\"true\"], svg')) {", "if (sibling.matches('[aria-hidden=\"true\"], svg, .google-symbols, .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons, .codicon')) {");
     engine = replaceAnchor(engine, `        if (hasInlineSiblingText(current, 'previousSibling') || hasInlineSiblingText(current, 'nextSibling')) {
             return true;
         }

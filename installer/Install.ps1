@@ -16,6 +16,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -80,9 +81,16 @@ public static class LiquidGlassRenderer {
         ny = dy / len;
     }
 
+    private static ParallelOptions ParallelOpts() {
+        int threads = Math.Max(2, Math.Min(6, Environment.ProcessorCount / 2));
+        var opts = new ParallelOptions();
+        opts.MaxDegreeOfParallelism = threads;
+        return opts;
+    }
+
     private static void BoxBlurH(float[] src, float[] dst, int w, int h, int radius) {
         double inv = 1.0 / (radius + radius + 1);
-        for (int y = 0; y < h; y++) {
+        Parallel.For(0, h, ParallelOpts(), y => {
             int row = y * w * 3;
             double sr = 0, sg = 0, sb = 0;
             for (int i = -radius; i <= radius; i++) {
@@ -103,13 +111,13 @@ public static class LiquidGlassRenderer {
                 sg += src[iAdd + 1] - src[iSub + 1];
                 sb += src[iAdd + 2] - src[iSub + 2];
             }
-        }
+        });
     }
 
     private static void BoxBlurV(float[] src, float[] dst, int w, int h, int radius) {
         double inv = 1.0 / (radius + radius + 1);
         int stride = w * 3;
-        for (int x = 0; x < w; x++) {
+        Parallel.For(0, w, ParallelOpts(), x => {
             int col = x * 3;
             double sr = 0, sg = 0, sb = 0;
             for (int i = -radius; i <= radius; i++) {
@@ -130,7 +138,7 @@ public static class LiquidGlassRenderer {
                 sg += src[iAdd + 1] - src[iSub + 1];
                 sb += src[iAdd + 2] - src[iSub + 2];
             }
-        }
+        });
     }
 
     private static void SampleRgb(float[] buf, int w, int h, double x, double y, out double r, out double g, out double b) {
@@ -178,7 +186,7 @@ public static class LiquidGlassRenderer {
                         byte[] raw = new byte[stride * h];
                         Marshal.Copy(bd.Scan0, raw, 0, raw.Length);
                         float[] bg = new float[w * h * 3];
-                        for (int y = 0; y < h; y++) {
+                        Parallel.For(0, h, ParallelOpts(), y => {
                             int rOff = y * stride;
                             int dOff = y * w * 3;
                             for (int x = 0; x < w; x++) {
@@ -191,7 +199,7 @@ public static class LiquidGlassRenderer {
                                 bg[dOff + x * 3 + 1] = gr;
                                 bg[dOff + x * 3 + 2] = b;
                             }
-                        }
+                        });
                         return bg;
                     } finally {
                         dst.UnlockBits(bd);
@@ -338,7 +346,7 @@ public static class LiquidGlassRenderer {
         double refract = 20.0 * scale;
         double chroma = 4.6 * scale;
 
-        for (int y = 0; y < ph; y++) {
+        Parallel.For(0, ph, ParallelOpts(), y => {
             for (int x = 0; x < pw; x++) {
                 double dw = SdSquircleBox(x, y, wCx, wCy, wHw, wHh, wRad);
                 int pIdx = (y * pw + x) * 4;
@@ -421,9 +429,62 @@ public static class LiquidGlassRenderer {
                 outBytes[pIdx + 2] = (byte)ri;
                 outBytes[pIdx + 3] = (byte)Math.Round(winMask * 255.0);
             }
-        }
+        });
 
         var bmp = BitmapSource.Create(pw, ph, 96.0 * scale, 96.0 * scale, PixelFormats.Bgra32, null, outBytes, pw * 4);
+        bmp.Freeze();
+        return bmp;
+    }
+
+    public static BitmapSource RenderGlassCardAt(float[] rawBg, float[] microBg, int sceneW, int sceneH,
+        double sceneX, double sceneY, int width, int height, double cornerRadius, double scale) {
+        int pw = (int)Math.Round(width * scale);
+        int ph = (int)Math.Round(height * scale);
+        int sw = (int)Math.Round(sceneW * scale);
+        int sh = (int)Math.Round(sceneH * scale);
+        double offX = sceneX * scale;
+        double offY = sceneY * scale;
+
+        byte[] buf = new byte[pw * ph * 4];
+        double cx = pw * 0.5, cy = ph * 0.5;
+        double pad = 8.0 * scale;
+        double hw = cx - pad, hh = cy - pad, rad = cornerRadius * scale;
+        double bevel = 16.0 * scale;
+
+        Parallel.For(0, ph, ParallelOpts(), y => {
+            for (int x = 0; x < pw; x++) {
+                double d = SdSquircleBox(x, y, cx, cy, hw, hh, rad);
+                int idx = (y * pw + x) * 4;
+                if (d > 8.0 * scale) {
+                    buf[idx] = 0; buf[idx + 1] = 0; buf[idx + 2] = 0; buf[idx + 3] = 0;
+                    continue;
+                }
+                if (d > 0.5) {
+                    double shVal = Math.Exp(-d / (3.4 * scale)) * 0.58;
+                    buf[idx] = 0; buf[idx + 1] = 0; buf[idx + 2] = 0;
+                    buf[idx + 3] = (byte)Math.Round(shVal * 255.0);
+                    continue;
+                }
+                double mask = Clamp01(0.5 - d);
+                double nx, ny;
+                SquircleNormal(x, y, cx, cy, hw, hh, rad, out nx, out ny);
+                double vy = Clamp01(y / (double)ph);
+
+                double gr, gg2, gb;
+                RenderGlassPixel(rawBg, microBg, sw, sh, offX + x, offY + y, d, nx, ny, vy, scale,
+                    bevel, 18.0 * scale, 4.4 * scale,
+                    12.0, 22.0, 44.0, 0.56, 0.55, 0.08, out gr, out gg2, out gb);
+
+                int ri = (int)Math.Round(gr); if (ri < 0) ri = 0; if (ri > 255) ri = 255;
+                int gi = (int)Math.Round(gg2); if (gi < 0) gi = 0; if (gi > 255) gi = 255;
+                int bi = (int)Math.Round(gb); if (bi < 0) bi = 0; if (bi > 255) bi = 255;
+                buf[idx] = (byte)bi;
+                buf[idx + 1] = (byte)gi;
+                buf[idx + 2] = (byte)ri;
+                buf[idx + 3] = (byte)Math.Round(mask * 255.0);
+            }
+        });
+        var bmp = BitmapSource.Create(pw, ph, 96.0 * scale, 96.0 * scale, PixelFormats.Bgra32, null, buf, pw * 4);
         bmp.Freeze();
         return bmp;
     }
@@ -454,7 +515,7 @@ public static class LiquidGlassRenderer {
             : (state == 1 ? 0.14 : (state == 2 ? 0.02 : 0.055));
         double boost = state == 1 ? 0.90 : (state == 2 ? -0.10 : 0.30);
 
-        for (int y = 0; y < ph; y++) {
+        Parallel.For(0, ph, ParallelOpts(), y => {
             for (int x = 0; x < pw; x++) {
                 double d = SdSquircleBox(x, y, cx, cy, hw, hh, rad);
                 int idx = (y * pw + x) * 4;
@@ -486,7 +547,7 @@ public static class LiquidGlassRenderer {
                 buf[idx + 2] = (byte)ri;
                 buf[idx + 3] = (byte)Math.Round(mask * 255.0);
             }
-        }
+        });
         var bmp = BitmapSource.Create(pw, ph, 96.0 * scale, 96.0 * scale, PixelFormats.Bgra32, null, buf, pw * 4);
         bmp.Freeze();
         return bmp;
@@ -518,13 +579,13 @@ function Get-FileSha256([string]$Path) {
     }
 }
 
-function Select-RegionBuild([string]$Server) {
-    $hash = Get-FileSha256 $Server
+function Select-RegionBuild([string]$Server, [string]$ServerHash = '') {
+    $hash = if ([string]::IsNullOrWhiteSpace($ServerHash)) { Get-FileSha256 $Server } else { $ServerHash }
     foreach ($build in $script:RegionBuilds) {
         if ($hash -in @($build.server_original_sha256, $build.server_patched_sha256)) {
             $script:RegionOriginal = $build.server_original_sha256
             $script:RegionPatched = $build.server_patched_sha256
-            return
+            return $hash
         }
     }
     throw "Региональный компонент отличается от проверенных сборок $($script:ExpectedVersion)."
@@ -573,7 +634,7 @@ function Find-AntigravityLocation {
         if (-not [string]::IsNullOrWhiteSpace($v) -and $seen.Add($v)) { [void]$candidates.Add($v) }
     }
 
-    foreach ($p in @(
+    $fastPaths = @(
         (Join-Path $env:LOCALAPPDATA 'Programs\Antigravity'),
         (Join-Path $env:LOCALAPPDATA 'Programs\Antigravity IDE'),
         (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\Antigravity'),
@@ -581,7 +642,14 @@ function Find-AntigravityLocation {
         (Join-Path ${env:ProgramFiles(x86)} 'Antigravity'),
         (Join-Path $env:ProgramW6432 'Antigravity'),
         'C:\Antigravity', 'D:\Antigravity', 'D:\Programs\Antigravity'
-    )) { & $add $p }
+    )
+    foreach ($p in $fastPaths) {
+        $resolved = Resolve-AntigravityDirCandidate $p
+        if (-not [string]::IsNullOrWhiteSpace($resolved)) {
+            return [pscustomobject]@{ Found = $true; Path = $resolved }
+        }
+    }
+    foreach ($p in $fastPaths) { & $add $p }
 
     try {
         $procs = if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
@@ -750,10 +818,9 @@ function Invoke-PatchInstall([string]$TargetApp, [bool]$Russian, [string]$KitRoo
     $t = Test-AppTarget $TargetApp
     $server = $t.Server
     $asar = $t.Asar
-    Select-RegionBuild $server
+    $currentRegion = Select-RegionBuild $server
     $backup = Get-BackupDir $TargetApp
 
-    $currentRegion = Get-FileSha256 $server
     if ($currentRegion -notin @($script:RegionOriginal, $script:RegionPatched)) {
         throw "Региональный компонент отличается от проверенной версии $($script:ExpectedVersion)."
     }
@@ -837,10 +904,9 @@ function Invoke-PatchRestore([string]$TargetApp, [bool]$Russian) {
     $t = Test-AppTarget $TargetApp
     $server = $t.Server
     $asar = $t.Asar
-    Select-RegionBuild $server
+    $s = Select-RegionBuild $server
     $backup = Get-BackupDir $TargetApp
 
-    $s = Get-FileSha256 $server
     if ($s -notin @($script:RegionOriginal, $script:RegionPatched)) {
         throw "Региональный компонент отличается от проверенной версии $($script:ExpectedVersion)."
     }
@@ -900,8 +966,7 @@ function Invoke-PatchRestore([string]$TargetApp, [bool]$Russian) {
 function Get-InstallStatus([string]$TargetApp) {
     try {
         $t = Test-AppTarget $TargetApp $true
-        Select-RegionBuild $t.Server
-        $s = Get-FileSha256 $t.Server
+        $s = Select-RegionBuild $t.Server
         $a = Get-FileSha256 $t.Asar
         $reg = if ($s -eq $script:RegionPatched) { 'патч установлен' } elseif ($s -eq $script:RegionOriginal) { 'оригинал' } else { 'неизвестный' }
         $ui = if ($a -eq $script:AsarRussian) { 'русский (актуальный)' } elseif ($a -in $script:AsarPrevRussian) { 'русский (прежняя сборка)' } elseif ($a -eq $script:AsarOriginal) { 'оригинал' } else { 'неизвестный' }
@@ -974,6 +1039,19 @@ $btnVpnTgPress     = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $
 $btnVpnWebNorm     = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 338, 474, 248, 32, $renderScale, 6)
 $btnVpnWebHov      = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 338, 474, 248, 32, $renderScale, 7)
 $btnVpnWebPress    = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 338, 474, 248, 32, $renderScale, 8)
+$resultCardBmp     = [LiquidGlassRenderer]::RenderGlassCardAt($rawBg, $pillBg, $W, $H, 80, 163, 500, 290, 28, $renderScale)
+$btnResultOkNorm   = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 226, 385, 208, 46, $renderScale, 0)
+$btnResultOkHov    = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 226, 385, 208, 46, $renderScale, 1)
+$btnResultOkPress  = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 226, 385, 208, 46, $renderScale, 2)
+$btnResultYesNorm  = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 133, 385, 212, 46, $renderScale, 0)
+$btnResultYesHov   = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 133, 385, 212, 46, $renderScale, 1)
+$btnResultYesPress = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 133, 385, 212, 46, $renderScale, 2)
+$btnResultNoNorm   = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 359, 385, 168, 46, $renderScale, 3)
+$btnResultNoHov    = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 359, 385, 168, 46, $renderScale, 4)
+$btnResultNoPress  = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 359, 385, 168, 46, $renderScale, 5)
+$btnResultClsNorm  = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 532, 179, 32, 32, $renderScale, 6)
+$btnResultClsHov   = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 532, 179, 32, 32, $renderScale, 7)
+$btnResultClsPress = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 532, 179, 32, 32, $renderScale, 8)
 
 $subHintText = if ($WithRussian) { 'Патч и русский язык' } else { 'Патч региона' }
 $winTitle = "Antigravity $($script:ExpectedVersion) — Liquid Glass"
@@ -993,10 +1071,11 @@ $winTitle = "Antigravity $($script:ExpectedVersion) — Liquid Glass"
         <DropShadowEffect x:Key="CrispTextShadow" Color="#000000" BlurRadius="4.5" ShadowDepth="2.2" Direction="300" Opacity="1" RenderingBias="Quality"/>
         <DropShadowEffect x:Key="AmbientTextHalo" Color="#000000" BlurRadius="10" ShadowDepth="0" Opacity="0.98" RenderingBias="Quality"/>
         <ControlTemplate x:Key="GlassButtonTemplate" TargetType="Button">
-            <Grid x:Name="BtnRoot" Background="Transparent">
+            <Grid x:Name="BtnRoot" Background="Transparent" ClipToBounds="True">
                 <Image x:Name="ImgNorm" Stretch="Fill" Source="{Binding Tag.Normal, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgHov" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Hover, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgPress" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Pressed, RelativeSource={RelativeSource TemplatedParent}}"/>
+                <Canvas x:Name="RippleCanvas" IsHitTestVisible="False" ClipToBounds="True"/>
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" Effect="{StaticResource AmbientTextHalo}"/>
             </Grid>
             <ControlTemplate.Triggers>
@@ -1199,6 +1278,61 @@ $winTitle = "Antigravity $($script:ExpectedVersion) — Liquid Glass"
                         </StackPanel>
                     </Grid>
                 </Border>
+
+                <!-- iOS 27 Liquid Glass result & confirmation modal -->
+                <Grid x:Name="ResultOverlay" Visibility="Collapsed">
+                    <Border CornerRadius="30" Background="#9E02050D"/>
+                    <Grid Width="500" Height="290" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Image x:Name="ResultCardImg" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <Button Width="32" Height="32" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,16,0" Cursor="Hand"
+                                x:Name="ResultCloseBtn" Template="{StaticResource GlassButtonTemplate}"
+                                FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0" ToolTip="Закрыть">
+                            <TextBlock Text="✕" Foreground="#FFFFFFFF" FontSize="12.5" FontWeight="SemiBold"
+                                       Effect="{StaticResource CrispTextShadow}"/>
+                        </Button>
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="436" Margin="28,18,28,74">
+                            <Border x:Name="ResultIconBadge" Width="52" Height="52" CornerRadius="17" HorizontalAlignment="Center"
+                                    BorderThickness="1" BorderBrush="#99FFFFFF" Margin="0,0,0,14">
+                                <Border.Background>
+                                    <LinearGradientBrush x:Name="ResultBadgeBrush" StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#E634C759" Offset="0"/>
+                                        <GradientStop Color="#E600C7BE" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                                <TextBlock x:Name="ResultIconGlyph" Text="✓" Foreground="#FFFFFFFF" FontSize="24" FontWeight="Bold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Effect="{StaticResource CrispTextShadow}"/>
+                            </Border>
+                            <TextBlock x:Name="ResultTitleText" Text="Готово" Foreground="#FFFFFFFF"
+                                       FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                       TextAlignment="Center" Effect="{StaticResource CrispTextShadow}"/>
+                            <TextBlock x:Name="ResultMessageText" Text=""
+                                       Foreground="#EBF4FF" FontSize="13.2" LineHeight="18.5" TextWrapping="Wrap" TextAlignment="Center"
+                                       MaxHeight="88" TextTrimming="CharacterEllipsis"
+                                       Margin="0,10,0,0" Effect="{StaticResource CrispTextShadow}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,22">
+                            <Button Width="208" Height="46" Cursor="Hand"
+                                    x:Name="ResultOkBtn" Template="{StaticResource GlassButtonTemplate}"
+                                    FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
+                                <TextBlock Text="ОК" Foreground="#FFFFFFFF" FontSize="14.5" FontWeight="SemiBold"
+                                           Effect="{StaticResource CrispTextShadow}"/>
+                            </Button>
+                            <Button Width="212" Height="46" Cursor="Hand" Visibility="Collapsed"
+                                    x:Name="ResultYesBtn" Template="{StaticResource GlassButtonTemplate}"
+                                    FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
+                                <TextBlock Text="Открыть и удалить" Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"
+                                           Effect="{StaticResource CrispTextShadow}"/>
+                            </Button>
+                            <Button Width="168" Height="46" Margin="14,0,0,0" Cursor="Hand" Visibility="Collapsed"
+                                    x:Name="ResultNoBtn" Template="{StaticResource GlassButtonTemplate}"
+                                    FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
+                                <TextBlock Text="Позже" Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"
+                                           Effect="{StaticResource CrispTextShadow}"/>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
             </Grid>
         </Border>
     </Grid>
@@ -1226,6 +1360,16 @@ $ModalManualBtn = $win.FindName('ModalManualBtn')
 $ModalHintText = $win.FindName('ModalHintText')
 $VpnTgBtn = $win.FindName('VpnTgBtn')
 $VpnWebBtn = $win.FindName('VpnWebBtn')
+$ResultOverlay = $win.FindName('ResultOverlay')
+$ResultCardImg = $win.FindName('ResultCardImg'); $ResultCardImg.Source = $resultCardBmp
+$ResultCloseBtn = $win.FindName('ResultCloseBtn')
+$ResultIconBadge = $win.FindName('ResultIconBadge')
+$ResultIconGlyph = $win.FindName('ResultIconGlyph')
+$ResultTitleText = $win.FindName('ResultTitleText')
+$ResultMessageText = $win.FindName('ResultMessageText')
+$ResultOkBtn = $win.FindName('ResultOkBtn')
+$ResultYesBtn = $win.FindName('ResultYesBtn')
+$ResultNoBtn = $win.FindName('ResultNoBtn')
 
 $CloseBtn.Tag       = [pscustomobject]@{ Normal = $btnCloseNorm; Hover = $btnCloseHov; Pressed = $btnClosePress }
 $ModalCloseBtn.Tag  = [pscustomobject]@{ Normal = $btnCloseNorm; Hover = $btnCloseHov; Pressed = $btnClosePress }
@@ -1237,6 +1381,231 @@ $ModalBrowseBtn.Tag = [pscustomobject]@{ Normal = $btnPriNorm;   Hover = $btnPri
 $ModalManualBtn.Tag = [pscustomobject]@{ Normal = $btnSecNorm;   Hover = $btnSecHov;   Pressed = $btnSecPress }
 $VpnTgBtn.Tag       = [pscustomobject]@{ Normal = $btnVpnTgNorm; Hover = $btnVpnTgHov; Pressed = $btnVpnTgPress }
 $VpnWebBtn.Tag      = [pscustomobject]@{ Normal = $btnVpnWebNorm; Hover = $btnVpnWebHov; Pressed = $btnVpnWebPress }
+$ResultCloseBtn.Tag = [pscustomobject]@{ Normal = $btnResultClsNorm; Hover = $btnResultClsHov; Pressed = $btnResultClsPress }
+$ResultOkBtn.Tag    = [pscustomobject]@{ Normal = $btnResultOkNorm;  Hover = $btnResultOkHov;  Pressed = $btnResultOkPress }
+$ResultYesBtn.Tag   = [pscustomobject]@{ Normal = $btnResultYesNorm; Hover = $btnResultYesHov; Pressed = $btnResultYesPress }
+$ResultNoBtn.Tag    = [pscustomobject]@{ Normal = $btnResultNoNorm;  Hover = $btnResultNoHov;  Pressed = $btnResultNoPress }
+
+$script:GlassStrokeHoverBrush = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromArgb(148, 215, 244, 255))
+$script:GlassStrokeHoverBrush.Freeze()
+$script:GlassStrokeClickBrush = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromArgb(232, 238, 250, 255))
+$script:GlassStrokeClickBrush.Freeze()
+$script:GlassStrokeEchoBrush = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromArgb(172, 130, 224, 255))
+$script:GlassStrokeEchoBrush.Freeze()
+
+$script:WaterHoverFillBrush = New-Object System.Windows.Media.RadialGradientBrush
+$script:WaterHoverFillBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(52, 125, 220, 255)), 0.0))
+$script:WaterHoverFillBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(30, 235, 248, 255)), 0.65))
+$script:WaterHoverFillBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(0, 255, 255, 255)), 1.0))
+$script:WaterHoverFillBrush.Freeze()
+
+$script:WaterClickFillBrush = New-Object System.Windows.Media.RadialGradientBrush
+$script:WaterClickFillBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(88, 100, 210, 255)), 0.0))
+$script:WaterClickFillBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(46, 200, 242, 255)), 0.62))
+$script:WaterClickFillBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(0, 255, 255, 255)), 1.0))
+$script:WaterClickFillBrush.Freeze()
+
+$script:WaterEaseCubic = New-Object System.Windows.Media.Animation.CubicEase
+$script:WaterEaseCubic.EasingMode = [System.Windows.Media.Animation.EasingMode]::EaseOut
+$script:WaterEaseCubic.Freeze()
+$script:WaterEaseQuart = New-Object System.Windows.Media.Animation.QuarticEase
+$script:WaterEaseQuart.EasingMode = [System.Windows.Media.Animation.EasingMode]::EaseOut
+$script:WaterEaseQuart.Freeze()
+
+function Sync-ButtonRippleClip($btn, $canvas) {
+    if ($null -eq $canvas) { return }
+    $bw = if ($btn.ActualWidth -gt 4) { $btn.ActualWidth } else { $btn.Width }
+    $bh = if ($btn.ActualHeight -gt 4) { $btn.ActualHeight } else { $btn.Height }
+    if ($bw -le 4 -or $bh -le 4 -or [double]::IsNaN($bw) -or [double]::IsNaN($bh)) { return }
+    $rad = [Math]::Max(4.0, ($bh - 4.0) * 0.5)
+    $rect = New-Object System.Windows.Rect 2.0, 2.0, ($bw - 4.0), ($bh - 4.0)
+    $clip = New-Object System.Windows.Media.RectangleGeometry $rect, $rad, $rad
+    $clip.Freeze()
+    $canvas.Clip = $clip
+}
+
+function Spawn-WaterWave($btn, [double]$x, [double]$y, [bool]$isClick) {
+    if (-not $btn.IsEnabled) { return }
+    $btn.ApplyTemplate() | Out-Null
+    $canvas = $btn.Template.FindName('RippleCanvas', $btn)
+    if ($null -eq $canvas) { return }
+    if ($null -eq $canvas.Clip) { Sync-ButtonRippleClip $btn $canvas }
+
+    while ($canvas.Children.Count -ge 10) {
+        $canvas.Children.RemoveAt(0)
+    }
+
+    $bw = [Math]::Max(32.0, $btn.ActualWidth)
+    $bh = [Math]::Max(32.0, $btn.ActualHeight)
+    $waves = if ($isClick) {
+        $maxSpan = [Math]::Max($bw, $bh) * 1.35
+        @(
+            @{ Base = 18.0; Target = [Math]::Max(86.0, $maxSpan); StartOp = 0.78; Dur = 560; Delay = 0;  Thick = 2.1; Stroke = $script:GlassStrokeClickBrush; Fill = $script:WaterClickFillBrush; Ease = $script:WaterEaseQuart },
+            @{ Base = 16.0; Target = [Math]::Max(72.0, $maxSpan * 0.86); StartOp = 0.62; Dur = 640; Delay = 90; Thick = 1.4; Stroke = $script:GlassStrokeEchoBrush;  Fill = $null;                      Ease = $script:WaterEaseCubic }
+        )
+    } else {
+        $hoverSpan = [Math]::Min(128.0, [Math]::Max(68.0, $bw * 0.48))
+        @(
+            @{ Base = 18.0; Target = $hoverSpan; StartOp = 0.46; Dur = 540; Delay = 0; Thick = 1.35; Stroke = $script:GlassStrokeHoverBrush; Fill = $script:WaterHoverFillBrush; Ease = $script:WaterEaseCubic }
+        )
+    }
+
+    foreach ($w in $waves) {
+        $el = New-Object System.Windows.Shapes.Ellipse
+        $el.Width = $w.Base
+        $el.Height = $w.Base
+        $el.Stroke = $w.Stroke
+        $el.StrokeThickness = $w.Thick
+        if ($null -ne $w.Fill) { $el.Fill = $w.Fill }
+        $el.Opacity = 0.0
+        $el.IsHitTestVisible = $false
+        $el.RenderTransformOrigin = New-Object System.Windows.Point 0.5, 0.5
+        $sc = New-Object System.Windows.Media.ScaleTransform 0.45, 0.45
+        $el.RenderTransform = $sc
+        [System.Windows.Controls.Canvas]::SetLeft($el, $x - ($w.Base * 0.5))
+        [System.Windows.Controls.Canvas]::SetTop($el, $y - ($w.Base * 0.5))
+        [void]$canvas.Children.Add($el)
+
+        $endScale = $w.Target / $w.Base
+        $dur = New-Object System.Windows.Duration ([TimeSpan]::FromMilliseconds($w.Dur))
+        $scAnim = New-Object System.Windows.Media.Animation.DoubleAnimation 0.45, $endScale, $dur
+        $scAnim.EasingFunction = $w.Ease
+
+        $opAnim = New-Object System.Windows.Media.Animation.DoubleAnimation $w.StartOp, 0.0, $dur
+        $opAnim.EasingFunction = $script:WaterEaseCubic
+        if ($w.Delay -gt 0) {
+            $begin = [TimeSpan]::FromMilliseconds($w.Delay)
+            $scAnim.BeginTime = $begin
+            $opAnim.BeginTime = $begin
+        }
+
+        $targetCanvas = $canvas
+        $targetEl = $el
+        $opAnim.Add_Completed({
+            try { [void]$targetCanvas.Children.Remove($targetEl) } catch {}
+        }.GetNewClosure())
+
+        $sc.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $scAnim)
+        $sc.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $scAnim)
+        $el.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $opAnim)
+    }
+}
+
+function Attach-GlassWaterRipples($btn) {
+    if ($null -eq $btn) { return }
+    $btn.Resources['RippleState'] = @{ LastTicks = [Environment]::TickCount - 1000; LastX = -999.0; LastY = -999.0 }
+    $btn.Add_Loaded({
+        param($s, $e)
+        try {
+            [void]$s.ApplyTemplate()
+            if ($null -ne $s.Template) {
+                $c = $s.Template.FindName('RippleCanvas', $s)
+                if ($null -ne $c) { Sync-ButtonRippleClip $s $c }
+            }
+        } catch {}
+    })
+    $btn.Add_SizeChanged({
+        param($s, $e)
+        try {
+            if ($null -ne $s.Template -and $s.IsLoaded) {
+                $c = $s.Template.FindName('RippleCanvas', $s)
+                if ($null -ne $c) { Sync-ButtonRippleClip $s $c }
+            }
+        } catch {}
+    })
+    $btn.Add_MouseEnter({
+        param($s, $e)
+        $pos = $e.GetPosition($s)
+        $st = $s.Resources['RippleState']
+        $st.LastTicks = [Environment]::TickCount
+        $st.LastX = $pos.X; $st.LastY = $pos.Y
+        Spawn-WaterWave $s $pos.X $pos.Y $false
+    })
+    $btn.Add_MouseMove({
+        param($s, $e)
+        $pos = $e.GetPosition($s)
+        $st = $s.Resources['RippleState']
+        $now = [Environment]::TickCount
+        if (($now - $st.LastTicks) -lt 45) { return }
+        $dx = $pos.X - $st.LastX; $dy = $pos.Y - $st.LastY
+        if (($dx * $dx + $dy * $dy) -lt 121.0) { return }
+        $st.LastTicks = $now
+        $st.LastX = $pos.X; $st.LastY = $pos.Y
+        Spawn-WaterWave $s $pos.X $pos.Y $false
+    })
+    $btn.Add_PreviewMouseLeftButtonDown({
+        param($s, $e)
+        $pos = $e.GetPosition($s)
+        Spawn-WaterWave $s $pos.X $pos.Y $true
+    })
+}
+
+foreach ($glassBtn in @(
+    $CloseBtn, $ConflictsBtn, $BrowseBtn, $InstallBtn, $RestoreBtn,
+    $VpnTgBtn, $VpnWebBtn, $ModalCloseBtn, $ModalBrowseBtn, $ModalManualBtn,
+    $ResultCloseBtn, $ResultOkBtn, $ResultYesBtn, $ResultNoBtn
+)) {
+    Attach-GlassWaterRipples $glassBtn
+}
+
+$script:ResultOnYes = $null
+function Hide-ResultModal {
+    $ResultOverlay.Visibility = 'Collapsed'
+    $script:ResultOnYes = $null
+}
+function Show-ResultModal([string]$Title, [string]$Message, [bool]$IsError = $false, [scriptblock]$OnYes = $null, [string]$YesText = 'Открыть и удалить', [string]$NoText = 'Позже') {
+    $ResultTitleText.Text = $Title
+    $ResultMessageText.Text = $Message
+    $ResultIconGlyph.Text = if ($IsError) { '!' } else { '✓' }
+
+    $badgeBrush = New-Object System.Windows.Media.LinearGradientBrush
+    $badgeBrush.StartPoint = New-Object System.Windows.Point 0, 0
+    $badgeBrush.EndPoint = New-Object System.Windows.Point 1, 1
+    if ($IsError) {
+        $badgeBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(230, 255, 159, 10)), 0.0))
+        $badgeBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(230, 255, 69, 58)), 1.0))
+    } else {
+        $badgeBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(230, 52, 199, 89)), 0.0))
+        $badgeBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(230, 0, 199, 190)), 1.0))
+    }
+    $badgeBrush.Freeze()
+    $ResultIconBadge.Background = $badgeBrush
+
+    $script:ResultOnYes = $OnYes
+    if ($null -ne $OnYes) {
+        $ResultOkBtn.Visibility = 'Collapsed'
+        $ResultYesBtn.Visibility = 'Visible'
+        $ResultNoBtn.Visibility = 'Visible'
+        $ResultYesBtn.Content.Text = $YesText
+        $ResultNoBtn.Content.Text = $NoText
+    } else {
+        $ResultOkBtn.Visibility = 'Visible'
+        $ResultYesBtn.Visibility = 'Collapsed'
+        $ResultNoBtn.Visibility = 'Collapsed'
+    }
+    $ResultOverlay.Visibility = 'Visible'
+}
+
+$ResultCloseBtn.Add_Click({ Hide-ResultModal })
+$ResultOkBtn.Add_Click({ Hide-ResultModal })
+$ResultNoBtn.Add_Click({ Hide-ResultModal })
+$ResultYesBtn.Add_Click({
+    $cb = $script:ResultOnYes
+    Hide-ResultModal
+    if ($null -ne $cb) { & $cb }
+})
+$win.Add_PreviewKeyDown({
+    param($s, $e)
+    if ($ResultOverlay.Visibility -eq 'Visible') {
+        if ($e.Key -eq [System.Windows.Input.Key]::Escape) {
+            Hide-ResultModal
+            $e.Handled = $true
+        } elseif ($e.Key -eq [System.Windows.Input.Key]::Enter -and $null -eq $script:ResultOnYes) {
+            Hide-ResultModal
+            $e.Handled = $true
+        }
+    }
+})
 
 $VpnTgBtn.Add_Click({
     try { Start-Process 'https://t.me/Geodema_bot?start=p_aa8d022b' } catch {}
@@ -1274,8 +1643,9 @@ $DragSurface.Add_MouseLeftButtonDown({
 })
 $CloseBtn.Add_Click({ $win.Close() })
 
-function Update-LiveStatus {
-    $st = Get-InstallStatus $PathBox.Text.Trim()
+$script:LastStatusTicks = [Environment]::TickCount
+function Apply-StatusResult($st) {
+    $script:LastStatusTicks = [Environment]::TickCount
     if ($st.Ok) {
         $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#30D158')
         $StatusText.Text = $st.Text + '. Закройте Antigravity перед изменением.'
@@ -1284,9 +1654,59 @@ function Update-LiveStatus {
         $StatusText.Text = $st.Text
     }
 }
-Update-LiveStatus
-$PathBox.Add_LostFocus({ if ($null -eq $script:Worker) { Update-LiveStatus } })
-$win.Add_Activated({ if ($null -eq $script:Worker) { Update-LiveStatus } })
+function Update-LiveStatus {
+    Apply-StatusResult (Get-InstallStatus $PathBox.Text.Trim())
+}
+$script:StatusWorker = $null
+$script:StatusTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:StatusTimer.Interval = [TimeSpan]::FromMilliseconds(60)
+$script:StatusTimer.Add_Tick({
+    if ($null -eq $script:StatusWorker -or -not $script:StatusWorker.Handle.IsCompleted) { return }
+    $script:StatusTimer.Stop()
+    $sw = $script:StatusWorker
+    $script:StatusWorker = $null
+    try {
+        $out = $sw.Ps.EndInvoke($sw.Handle)
+        $res = $out | Select-Object -Last 1
+        if ($null -ne $res) { Apply-StatusResult $res }
+    } catch {} finally {
+        $sw.Ps.Dispose()
+        $sw.Pool.Close()
+        $sw.Pool.Dispose()
+    }
+})
+function Start-LiveStatusCheck {
+    if ($null -ne $script:Worker -or $null -ne $script:StatusWorker) { return }
+    $curPath = $PathBox.Text.Trim()
+    try {
+        $pool = [RunspaceFactory]::CreateRunspacePool(1, 1)
+        $pool.Open()
+        $ps = [PowerShell]::Create()
+        $ps.RunspacePool = $pool
+        [void]$ps.AddScript({
+            param($scriptFile, $appDir)
+            $ErrorActionPreference = 'Stop'
+            $global:LASTEXITCODE = 0
+            $txt = & $scriptFile -Action status -AppPath $appDir 2>&1 | Out-String
+            return @{ Ok = ($global:LASTEXITCODE -eq 0); Text = $txt.Trim() }
+        }).AddArgument($PSCommandPath).AddArgument($curPath)
+        $handle = $ps.BeginInvoke()
+        $script:StatusWorker = @{ Ps = $ps; Pool = $pool; Handle = $handle }
+        $script:StatusTimer.Start()
+    } catch {
+        Update-LiveStatus
+    }
+}
+$StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#64D2FF')
+$StatusText.Text = 'Проверка состояния Antigravity…'
+$PathBox.Add_LostFocus({ if ($null -eq $script:Worker) { Start-LiveStatusCheck } })
+$win.Add_Activated({
+    if ($null -eq $script:Worker -and $ResultOverlay.Visibility -ne 'Visible' -and $NotFoundOverlay.Visibility -ne 'Visible') {
+        if (([Environment]::TickCount - $script:LastStatusTicks) -gt 10000) {
+            Start-LiveStatusCheck
+        }
+    }
+})
 
 function Select-AntigravityFolder {
     $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
@@ -1320,7 +1740,7 @@ $BrowseBtn.Add_Click({
 function Open-ConflictsDialog([bool]$AutoSelect = $false, [bool]$ElevateIfPossible = $false) {
     $conflicts = Join-Path $PSScriptRoot 'Conflicts.ps1'
     if (!(Test-Path -LiteralPath $conflicts)) {
-        [void][System.Windows.Forms.MessageBox]::Show('Файл проверки старых модов (Conflicts.ps1) не найден.', 'Проверка недоступна', 'OK', 'Warning')
+        Show-ResultModal 'Проверка недоступна' 'Файл проверки старых модов (Conflicts.ps1) не найден.' $true
         return
     }
     $argsList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$conflicts`"")
@@ -1389,13 +1809,15 @@ $script:Timer.Add_Tick({
         if ([string]::IsNullOrWhiteSpace($msg)) { $msg = 'Операция завершена.' }
         $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#30D158')
         $StatusText.Text = $msg
-        [void][System.Windows.Forms.MessageBox]::Show($msg, 'Готово', 'OK', 'Information')
+        $script:LastStatusTicks = [Environment]::TickCount
+        Show-ResultModal 'Готово' $msg $false
     } catch {
         $errMsg = $_.Exception.InnerException.Message
         if ([string]::IsNullOrWhiteSpace($errMsg)) { $errMsg = $_.Exception.Message }
         $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#FF453A')
         $StatusText.Text = $errMsg
-        [void][System.Windows.Forms.MessageBox]::Show($errMsg, 'Не удалось выполнить действие', 'OK', 'Warning')
+        $script:LastStatusTicks = [Environment]::TickCount
+        Show-ResultModal 'Не удалось выполнить действие' $errMsg $true
     } finally {
         $w.Ps.Dispose()
         $w.Pool.Close()
@@ -1448,16 +1870,9 @@ $script:ConflictTimer.Add_Tick({
             if ($count -gt 7) { $preview += "• … и ещё $($count - 7)" }
             $needsAdmin = (@($candidates | Where-Object { $_.NeedsAdmin }).Count -gt 0) -and (-not $scan.Administrator)
             $adminNote = if ($needsAdmin) { "`r`nДля остановки системных процессов и удаления защищённых папок/правил потребуется подтверждение прав администратора (UAC)." } else { '' }
-            $promptText = "Обнаружены компоненты старых модов и DNS-патчей Antigravity ($count):`r`n`r`n" + ($preview -join "`r`n") + "`r`n`r`nОткрыть окно для их удаления сейчас? Перед удалением создаются резервные копии; без вашего подтверждения ничего не удаляется.$adminNote"
-            $answer = [System.Windows.Forms.MessageBox]::Show(
-                $promptText,
-                'Найдены старые моды и процессы Antigravity',
-                'YesNo',
-                'Warning'
-            )
-            if ($answer -eq [System.Windows.Forms.DialogResult]::Yes) {
-                Open-ConflictsDialog $true $needsAdmin
-            }
+            $promptText = "Обнаружены компоненты старых модов и DNS-патчей Antigravity ($count):`r`n" + ($preview -join "`r`n") + "`r`nОткрыть окно для их удаления? Перед удалением создаются резервные копии.$adminNote"
+            $openConflicts = { Open-ConflictsDialog $true $needsAdmin }.GetNewClosure()
+            Show-ResultModal 'Найдены старые моды Antigravity' $promptText $true $openConflicts 'Открыть и удалить' 'Позже'
         }
     } catch {
         # Keep installer responsive even if background conflict probe fails
@@ -1469,6 +1884,10 @@ $script:ConflictTimer.Add_Tick({
 })
 
 $win.Add_ContentRendered({
+    if (-not $script:InitialStatusDone) {
+        $script:InitialStatusDone = $true
+        Start-LiveStatusCheck
+    }
     if ($SkipConflictScan -or $script:ConflictScanDone) { return }
     $script:ConflictScanDone = $true
     $conflicts = Join-Path $PSScriptRoot 'Conflicts.ps1'
