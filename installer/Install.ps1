@@ -9,8 +9,10 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, PresentationFramework, PresentationCore, WindowsBase
 
-Add-Type -ReferencedAssemblies System.Drawing, System.Windows.Forms, PresentationCore, WindowsBase -TypeDefinition @'
+$glassCs = @'
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -18,6 +20,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -82,9 +86,8 @@ public static class LiquidGlassRenderer {
     }
 
     private static ParallelOptions ParallelOpts() {
-        int threads = Math.Max(2, Math.Min(6, Environment.ProcessorCount / 2));
         var opts = new ParallelOptions();
-        opts.MaxDegreeOfParallelism = threads;
+        opts.MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount);
         return opts;
     }
 
@@ -552,8 +555,519 @@ public static class LiquidGlassRenderer {
         bmp.Freeze();
         return bmp;
     }
+
+    public static BitmapSource[] RenderPillTriple(float[] rawBg, float[] microBg, int sceneW, int sceneH,
+        double sceneX, double sceneY, int width, int height, double scale, int baseVariant) {
+        var res = new BitmapSource[3];
+        Parallel.For(0, 3, ParallelOpts(), k => {
+            res[k] = RenderGlassPillAt(rawBg, microBg, sceneW, sceneH, sceneX, sceneY, width, height, scale, baseVariant + k);
+        });
+        return res;
+    }
+
+    public static object[] LoadOrRenderAllGuiTextures(int W, int H, double scale, string kitRoot, string cachePath) {
+        if (!string.IsNullOrEmpty(cachePath) && File.Exists(cachePath)) {
+            try {
+                using (var fs = File.OpenRead(cachePath))
+                using (var br = new BinaryReader(fs)) {
+                    int magic = br.ReadInt32();
+                    double cachedScale = br.ReadDouble();
+                    int count = br.ReadInt32();
+                    if (magic == 0x41474C32 && Math.Abs(cachedScale - scale) < 1e-4 && count == 35) {
+                        var bmps = new BitmapSource[35];
+                        double dpi = 96.0 * scale;
+                        for (int i = 0; i < 35; i++) {
+                            int bw = br.ReadInt32();
+                            int bh = br.ReadInt32();
+                            int blen = br.ReadInt32();
+                            if (bw <= 0 || bh <= 0 || blen != bw * bh * 4) throw new InvalidDataException();
+                            byte[] buf = br.ReadBytes(blen);
+                            if (buf.Length != blen) throw new EndOfStreamException();
+                            var b = BitmapSource.Create(bw, bh, dpi, dpi, PixelFormats.Bgra32, null, buf, bw * 4);
+                            b.Freeze();
+                            bmps[i] = b;
+                        }
+                        var packed = new object[13];
+                        packed[0] = bmps[0];
+                        packed[1] = bmps[1];
+                        for (int i = 0; i < 11; i++) {
+                            packed[2 + i] = new BitmapSource[] { bmps[2 + i * 3], bmps[3 + i * 3], bmps[4 + i * 3] };
+                        }
+                        return packed;
+                    }
+                }
+            } catch {}
+        }
+
+        object[] rendered = RenderAllGuiTextures(W, H, scale, kitRoot);
+        if (!string.IsNullOrEmpty(cachePath)) {
+            // Capture raw pixel buffers immediately on this thread? No, CopyPixels works cleanly before or across frozen BitmapSources!
+            var snap = new BitmapSource[35];
+            snap[0] = (BitmapSource)rendered[0];
+            snap[1] = (BitmapSource)rendered[1];
+            for (int i = 0; i < 11; i++) {
+                var tri = (BitmapSource[])rendered[2 + i];
+                snap[2 + i * 3] = tri[0];
+                snap[3 + i * 3] = tri[1];
+                snap[4 + i * 3] = tri[2];
+            }
+            Task.Run(() => {
+                try {
+                    string dir = Path.GetDirectoryName(cachePath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    string tmp = cachePath + ".tmp";
+                    using (var fs = File.Create(tmp))
+                    using (var bw = new BinaryWriter(fs)) {
+                        bw.Write((int)0x41474C32);
+                        bw.Write(scale);
+                        bw.Write((int)35);
+                        for (int i = 0; i < 35; i++) {
+                            var b = snap[i];
+                            int pw2 = b.PixelWidth;
+                            int ph2 = b.PixelHeight;
+                            byte[] pbuf = new byte[pw2 * ph2 * 4];
+                            b.CopyPixels(pbuf, pw2 * 4, 0);
+                            bw.Write(pw2);
+                            bw.Write(ph2);
+                            bw.Write(pbuf.Length);
+                            bw.Write(pbuf);
+                        }
+                    }
+                    if (File.Exists(cachePath)) File.Delete(cachePath);
+                    File.Move(tmp, cachePath);
+                } catch {}
+            });
+        }
+        return rendered;
+    }
+
+    public static object[] RenderAllGuiTextures(int W, int H, double scale, string kitRoot) {
+        int pw = (int)Math.Round(W * scale);
+        int ph = (int)Math.Round(H * scale);
+        float[] rawBg = BuildWallpaper(pw, ph, kitRoot);
+        float[] microBg = null;
+        float[] pillBg = null;
+        int microRad = Math.Max(2, (int)Math.Round(2.0 * scale));
+        int pillRad = Math.Max(5, (int)Math.Round(5.5 * scale));
+        Parallel.Invoke(ParallelOpts(),
+            () => { microBg = MicroBlurWallpaper(rawBg, pw, ph, microRad); },
+            () => { pillBg = MicroBlurWallpaper(rawBg, pw, ph, pillRad); }
+        );
+
+        // 0: scene, 1: resultCard, 2..13: pill triples (pri, sec, mini, conflicts, close, vpnTg, vpnWeb, rOk, rYes, rNo, rCls)
+        var outArr = new object[13];
+        int[] xs = new int[] { 58, 338, 485, 210, 570, 74, 338, 226, 133, 359, 532 };
+        int[] ys = new int[] { 218, 218, 145, 58, 58, 416, 416, 356, 356, 356, 150 };
+        int[] ws = new int[] { 264, 264, 106, 352, 32, 248, 248, 208, 212, 168, 32 };
+        int[] hs = new int[] { 52, 52, 36, 32, 32, 32, 32, 46, 46, 46, 32 };
+        int[] vars = new int[] { 3, 3, 6, 6, 6, 6, 6, 0, 0, 3, 6 };
+
+        var jobs = new Action[13];
+        jobs[0] = () => {
+            outArr[0] = RenderScene(W, H, scale, rawBg, microBg,
+                18, 18, 624, 522, 34,
+                36, 36, 588, 486, 30,
+                58, 134, 544, 58, 18,
+                58, 290, 544, 68, 18,
+                58, 372, 544, 88, 18);
+        };
+        jobs[1] = () => {
+            outArr[1] = RenderGlassCardAt(rawBg, pillBg, W, H, 80, 134, 500, 290, 28, scale);
+        };
+        for (int i = 0; i < 11; i++) {
+            int idx = i;
+            jobs[2 + idx] = () => {
+                outArr[2 + idx] = RenderPillTriple(rawBg, pillBg, W, H, xs[idx], ys[idx], ws[idx], hs[idx], scale, vars[idx]);
+            };
+        }
+        Parallel.For(0, jobs.Length, ParallelOpts(), j => jobs[j]());
+        return outArr;
+    }
+
+    public static object[] RenderConflictsGuiTextures(int W, int H, double scale, string kitRoot) {
+        int pw = (int)Math.Round(W * scale);
+        int ph = (int)Math.Round(H * scale);
+        float[] rawBg = BuildWallpaper(pw, ph, kitRoot);
+        float[] microBg = null;
+        float[] pillBg = null;
+        int microRad = Math.Max(2, (int)Math.Round(2.0 * scale));
+        int pillRad = Math.Max(5, (int)Math.Round(5.5 * scale));
+        Parallel.Invoke(ParallelOpts(),
+            () => { microBg = MicroBlurWallpaper(rawBg, pw, ph, microRad); },
+            () => { pillBg = MicroBlurWallpaper(rawBg, pw, ph, pillRad); }
+        );
+
+        // 0: scene, 1: resultCard, 2..10: pills (apply, selectAll, closeFooter, elevate, winClose, rOk, rYes, rNo, rCls)
+        var outArr = new object[11];
+        int[] xs = new int[] { 56, 232, 394, 500, 692, 286, 193, 419, 592 };
+        int[] ys = new int[] { 462, 462, 462, 462, 58, 357, 357, 357, 151 };
+        int[] ws = new int[] { 166, 152, 96, 224, 32, 208, 212, 168, 32 };
+        int[] hs = new int[] { 42, 42, 42, 42, 32, 46, 46, 46, 32 };
+        int[] vars = new int[] { 0, 3, 3, 6, 6, 0, 0, 3, 6 };
+
+        var jobs = new Action[11];
+        jobs[0] = () => {
+            outArr[0] = RenderScene(W, H, scale, rawBg, microBg,
+                18, 18, 744, 524, 34,
+                36, 36, 708, 488, 30,
+                56, 134, 668, 254, 18,
+                56, 398, 668, 48, 16,
+                0, 0, 0, 0, 1);
+        };
+        jobs[1] = () => {
+            outArr[1] = RenderGlassCardAt(rawBg, pillBg, W, H, 140, 135, 500, 290, 28, scale);
+        };
+        for (int i = 0; i < 9; i++) {
+            int idx = i;
+            jobs[2 + idx] = () => {
+                outArr[2 + idx] = RenderPillTriple(rawBg, pillBg, W, H, xs[idx], ys[idx], ws[idx], hs[idx], scale, vars[idx]);
+            };
+        }
+        Parallel.For(0, jobs.Length, ParallelOpts(), j => jobs[j]());
+        return outArr;
+    }
+}
+
+public sealed class LiquidWaterSession {
+    public readonly Button Btn;
+    private readonly System.Windows.Controls.Image _waterImg;
+    private readonly int _w;
+    private readonly int _h;
+    private readonly float _scale;
+    private readonly byte[] _normPx;
+    private readonly byte[] _hovPx;
+    private readonly byte[] _pressPx;
+    private readonly byte[] _mask;
+    private float[] _h1;
+    private float[] _h2;
+    private readonly byte[] _frame;
+    private readonly WriteableBitmap _wb;
+    private double _lastX;
+    private double _lastY;
+    private bool _hasLast;
+    public bool IsActive;
+
+    public LiquidWaterSession(Button btn, System.Windows.Controls.Image waterImg,
+        BitmapSource normBmp, BitmapSource hovBmp, BitmapSource pressBmp) {
+        Btn = btn;
+        _waterImg = waterImg;
+        _w = normBmp.PixelWidth;
+        _h = normBmp.PixelHeight;
+        _scale = (float)(normBmp.DpiX / 96.0);
+        if (_scale < 1.0f) _scale = 1.0f;
+
+        int len = _w * _h * 4;
+        _normPx = new byte[len];
+        _hovPx = new byte[len];
+        _pressPx = new byte[len];
+        int stride = _w * 4;
+        normBmp.CopyPixels(_normPx, stride, 0);
+        hovBmp.CopyPixels(_hovPx, stride, 0);
+        pressBmp.CopyPixels(_pressPx, stride, 0);
+
+        _mask = new byte[_w * _h];
+        for (int i = 0, p = 3; i < _mask.Length; i++, p += 4) {
+            _mask[i] = _normPx[p];
+        }
+        _h1 = new float[_w * _h];
+        _h2 = new float[_w * _h];
+        _frame = new byte[len];
+        _wb = new WriteableBitmap(_w, _h, normBmp.DpiX, normBmp.DpiY, PixelFormats.Bgra32, null);
+        _waterImg.Source = _wb;
+    }
+
+    private void InjectWavelet(double ux, double uy, double radius, float amp) {
+        if (!Btn.IsEnabled) return;
+        double aw = Btn.ActualWidth > 1 ? Btn.ActualWidth : Btn.Width;
+        double ah = Btn.ActualHeight > 1 ? Btn.ActualHeight : Btn.Height;
+        if (aw <= 1 || ah <= 1) return;
+
+        float cx = (float)(ux * _w / aw);
+        float cy = (float)(uy * _h / ah);
+        float r = (float)radius;
+        int minX = Math.Max(2, (int)Math.Floor(cx - r * 2.0f));
+        int maxX = Math.Min(_w - 3, (int)Math.Ceiling(cx + r * 2.0f));
+        int minY = Math.Max(2, (int)Math.Floor(cy - r * 2.0f));
+        int maxY = Math.Min(_h - 3, (int)Math.Ceiling(cy + r * 2.0f));
+        float invR2 = 1.0f / (r * r);
+
+        for (int y = minY; y <= maxY; y++) {
+            float dy = y - cy;
+            int row = y * _w;
+            for (int x = minX; x <= maxX; x++) {
+                int idx = row + x;
+                if (_mask[idx] < 64) continue;
+                float dx = x - cx;
+                float d2 = (dx * dx + dy * dy) * invR2;
+                if (d2 > 3.6f) continue;
+                // Pure smooth band-limited Gaussian depression (zero Nyquist pixel grain)
+                float env = (float)Math.Exp(-d2 * 1.45f);
+                _h1[idx] += amp * env;
+            }
+        }
+        WakeUp();
+    }
+
+    private void WakeUp() {
+        if (!IsActive) {
+            IsActive = true;
+            _waterImg.Visibility = Visibility.Visible;
+            LiquidWaterManager.EnsureRunning();
+        }
+    }
+
+    public void OnEnter(double x, double y) {
+        _lastX = x; _lastY = y; _hasLast = true;
+        InjectWavelet(x, y, 7.0f * _scale, -2.6f);
+    }
+
+    public void OnMove(double x, double y) {
+        if (!_hasLast) { OnEnter(x, y); return; }
+        double dx = x - _lastX;
+        double dy = y - _lastY;
+        double dist = Math.Sqrt(dx * dx + dy * dy);
+        if (dist < 3.5) return;
+        int steps = Math.Min(5, Math.Max(1, (int)(dist / 6.0)));
+        float amp = (float)Math.Min(2.8, 1.1 + dist * 0.08);
+        for (int s = 1; s <= steps; s++) {
+            double t = (double)s / steps;
+            InjectWavelet(_lastX + dx * t, _lastY + dy * t, 6.2f * _scale, -amp);
+        }
+        _lastX = x; _lastY = y;
+    }
+
+    public void OnLeave() {
+        _hasLast = false;
+    }
+
+    public void OnDown(double x, double y) {
+        _lastX = x; _lastY = y; _hasLast = true;
+        InjectWavelet(x, y, 9.5f * _scale, -9.0f);
+    }
+
+    private static float SampleChan(byte[] src, int w, int h, float fx, float fy, int chan) {
+        if (fx < 0.0f) fx = 0.0f; else if (fx > w - 1.001f) fx = w - 1.001f;
+        if (fy < 0.0f) fy = 0.0f; else if (fy > h - 1.001f) fy = h - 1.001f;
+        int x0 = (int)fx; int y0 = (int)fy;
+        float tx = fx - x0; float ty = fy - y0;
+        int i00 = (y0 * w + x0) * 4 + chan;
+        int i10 = i00 + 4;
+        int i01 = i00 + w * 4;
+        int i11 = i01 + 4;
+        float r0 = src[i00] + (src[i10] - src[i00]) * tx;
+        float r1 = src[i01] + (src[i11] - src[i01]) * tx;
+        return r0 + (r1 - r0) * ty;
+    }
+
+    public bool StepAndRender() {
+        int w = _w, h = _h;
+        float[] curr = _h1;
+        float[] prev = _h2;
+        byte[] mask = _mask;
+        float damping = 0.968f;
+        float maxEnergy = 0.0f;
+
+        for (int y = 1; y < h - 1; y++) {
+            int row = y * w;
+            for (int x = 1; x < w - 1; x++) {
+                int i = row + x;
+                if (mask[i] < 16) {
+                    prev[i] = 0.0f;
+                    continue;
+                }
+                // 9-point isotropic Laplacian wave stencil (zero diamond artifact)
+                float sum = (curr[i - 1] + curr[i + 1] + curr[i - w] + curr[i + w]) * 0.38f
+                          + (curr[i - w - 1] + curr[i - w + 1] + curr[i + w - 1] + curr[i + w + 1]) * 0.12f;
+                float next = (sum - prev[i]) * damping;
+                // Gentle edge sponge to prevent ringing at the curved glass rim
+                if (mask[i - 1] < 128 || mask[i + 1] < 128 || mask[i - w] < 128 || mask[i + w] < 128) {
+                    next *= 0.88f;
+                }
+                if (next > 16.0f) next = 16.0f; else if (next < -16.0f) next = -16.0f;
+                prev[i] = next;
+                float absV = next < 0.0f ? -next : next;
+                if (absV > maxEnergy) maxEnergy = absV;
+            }
+        }
+
+        // Swap ping-pong buffers: curr is now newly updated heightfield
+        _h1 = prev;
+        _h2 = curr;
+        curr = _h1;
+
+        if (maxEnergy < 0.0045f) {
+            Array.Clear(_h1, 0, _h1.Length);
+            Array.Clear(_h2, 0, _h2.Length);
+            IsActive = false;
+            _waterImg.Visibility = Visibility.Collapsed;
+            return false;
+        }
+
+        byte[] src = Btn.IsPressed ? _pressPx : (Btn.IsMouseOver ? _hovPx : _normPx);
+        byte[] dst = _frame;
+        float refractPx = 3.8f * _scale;
+        float dispPx = 1.15f * _scale;
+
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            bool innerY = (y > 0 && y < h - 1);
+            for (int x = 0; x < w; x++) {
+                int i = row + x;
+                int p = i * 4;
+                byte a = mask[i];
+                if (a == 0) {
+                    dst[p] = 0; dst[p + 1] = 0; dst[p + 2] = 0; dst[p + 3] = 0;
+                    continue;
+                }
+                if (!innerY || x <= 2 || x >= w - 3 || y <= 2 || y >= h - 3) {
+                    dst[p] = src[p]; dst[p + 1] = src[p + 1]; dst[p + 2] = src[p + 2]; dst[p + 3] = src[p + 3];
+                    continue;
+                }
+
+                float nx = (curr[i - 1] - curr[i + 1]) * 0.52f;
+                float ny = (curr[i - w] - curr[i + w]) * 0.52f;
+                float slope2 = nx * nx + ny * ny;
+                if (slope2 < 0.0001f) {
+                    dst[p] = src[p]; dst[p + 1] = src[p + 1]; dst[p + 2] = src[p + 2]; dst[p + 3] = src[p + 3];
+                    continue;
+                }
+
+                // Keep outer 1px crystal bezel intact without tearing chromatic edge pixels
+                bool nearRim = (mask[i - 2] < 240 || mask[i + 2] < 240 || mask[i - 2 * w] < 240 || mask[i + 2 * w] < 240);
+                float rMul = nearRim ? 0.25f : 1.0f;
+                float sx = x + nx * refractPx * rMul;
+                float sy = y + ny * refractPx * rMul;
+                float dxCh = nx * dispPx * rMul;
+                float dyCh = ny * dispPx * rMul;
+
+                double b = SampleChan(src, w, h, sx - dxCh, sy - dyCh, 0);
+                double g = SampleChan(src, w, h, sx, sy, 1);
+                double r = SampleChan(src, w, h, sx + dxCh, sy + dyCh, 2);
+
+                // 3D directional water lighting + Fresnel catchlight + leeward trough depth + caustic crest focus
+                double invLen = 1.0 / Math.Sqrt(slope2 + 1.0);
+                double nzx = nx * invLen;
+                double nzy = ny * invLen;
+                double nzz = invLen;
+
+                double fresnel = Math.Pow(1.0 - nzz, 2.2) * 0.48;
+                double lightDot = -nzx * 0.58 - nzy * 0.81;
+                double spec = lightDot > 0.0 ? Math.Pow(lightDot, 4.2) * Math.Min(1.0, Math.Sqrt(slope2) * 0.42) : 0.0;
+                double shadow = lightDot < 0.0 ? (-lightDot) * Math.Min(0.24, Math.Sqrt(slope2) * 0.08) : 0.0;
+
+                float lap = curr[i] - (curr[i - 1] + curr[i + 1] + curr[i - w] + curr[i + w]) * 0.25f;
+                double caustic = lap > 0.0f ? Math.Min(1.0, lap * 0.34) * 0.42 : 0.0;
+
+                double shade = 1.0 - shadow;
+                r = r * shade; g = g * shade; b = b * shade;
+
+                double addLight = spec * 245.0 + fresnel * 165.0 + caustic * 105.0;
+                r += addLight * 0.86;
+                g += addLight * 0.96;
+                b += addLight * 1.08;
+
+                int ri = (int)(r + 0.5); if (ri < 0) ri = 0; else if (ri > 255) ri = 255;
+                int gi = (int)(g + 0.5); if (gi < 0) gi = 0; else if (gi > 255) gi = 255;
+                int bi = (int)(b + 0.5); if (bi < 0) bi = 0; else if (bi > 255) bi = 255;
+
+                dst[p] = (byte)bi;
+                dst[p + 1] = (byte)gi;
+                dst[p + 2] = (byte)ri;
+                dst[p + 3] = a;
+            }
+        }
+
+        _wb.WritePixels(new Int32Rect(0, 0, w, h), dst, w * 4, 0);
+        return true;
+    }
+}
+
+public static class LiquidWaterManager {
+    private static readonly List<LiquidWaterSession> _sessions = new List<LiquidWaterSession>();
+    private static bool _hooked = false;
+    private static long _lastTicks = 0;
+
+    public static void EnsureRunning() {
+        if (_hooked) return;
+        _hooked = true;
+        _lastTicks = Stopwatch.GetTimestamp();
+        CompositionTarget.Rendering += OnRendering;
+    }
+
+    private static void OnRendering(object sender, EventArgs e) {
+        long now = Stopwatch.GetTimestamp();
+        double elapsedMs = (now - _lastTicks) * 1000.0 / Stopwatch.Frequency;
+        if (elapsedMs < 15.0) return;
+        _lastTicks = now;
+
+        bool anyActive = false;
+        for (int i = 0; i < _sessions.Count; i++) {
+            var s = _sessions[i];
+            if (!s.IsActive) continue;
+            if (s.StepAndRender()) anyActive = true;
+        }
+        if (!anyActive && _hooked) {
+            _hooked = false;
+            CompositionTarget.Rendering -= OnRendering;
+        }
+    }
+
+    public static void Attach(Button btn, BitmapSource normBmp, BitmapSource hovBmp, BitmapSource pressBmp) {
+        if (btn == null || normBmp == null) return;
+        btn.ApplyTemplate();
+        if (btn.Template == null) return;
+        var img = btn.Template.FindName("ImgWater", btn) as System.Windows.Controls.Image;
+        if (img == null) return;
+        var session = new LiquidWaterSession(btn, img, normBmp, hovBmp, pressBmp);
+        _sessions.Add(session);
+
+        btn.MouseEnter += delegate(object s, MouseEventArgs e) {
+            var pt = e.GetPosition(btn);
+            session.OnEnter(pt.X, pt.Y);
+        };
+        btn.MouseMove += delegate(object s, MouseEventArgs e) {
+            var pt = e.GetPosition(btn);
+            session.OnMove(pt.X, pt.Y);
+        };
+        btn.MouseLeave += delegate(object s, MouseEventArgs e) {
+            session.OnLeave();
+        };
+        btn.PreviewMouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) {
+            var pt = e.GetPosition(btn);
+            session.OnDown(pt.X, pt.Y);
+        };
+    }
 }
 '@
+
+$csSha = [Security.Cryptography.SHA256]::Create()
+try {
+    $csTag = ([BitConverter]::ToString($csSha.ComputeHash([Text.Encoding]::UTF8.GetBytes($glassCs))) -replace '-', '').Substring(0, 16).ToLowerInvariant()
+} finally {
+    $csSha.Dispose()
+}
+$glassCacheDir = Join-Path $env:LOCALAPPDATA 'Antigravity-RU-Patcher\cache'
+$glassDllPath = Join-Path $glassCacheDir ("GlassEngine_" + $csTag + ".dll")
+$glassLoaded = $false
+if (Test-Path -LiteralPath $glassDllPath) {
+    try {
+        [void][Reflection.Assembly]::LoadFrom($glassDllPath)
+        $glassLoaded = ($null -ne ('LiquidWaterManager' -as [Type]))
+    } catch {
+        $glassLoaded = $false
+    }
+}
+if (-not $glassLoaded) {
+    $refs = @('System.Drawing', 'System.Windows.Forms', 'PresentationCore', 'WindowsBase', 'PresentationFramework', 'System.Xaml')
+    try {
+        New-Item -ItemType Directory -Force -Path $glassCacheDir | Out-Null
+        if (Test-Path -LiteralPath $glassDllPath) { Remove-Item -LiteralPath $glassDllPath -Force -ErrorAction SilentlyContinue }
+        Add-Type -ReferencedAssemblies $refs -OutputAssembly $glassDllPath -TypeDefinition $glassCs
+        [void][Reflection.Assembly]::LoadFrom($glassDllPath)
+    } catch {
+        Add-Type -ReferencedAssemblies $refs -TypeDefinition $glassCs
+    }
+}
 
 $manifestPath = Join-Path $PSScriptRoot 'release-manifest.json'
 if (!(Test-Path -LiteralPath $manifestPath)) { $manifestPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'release-manifest.json' }
@@ -1004,54 +1518,23 @@ try {
 } catch {}
 $renderScale = [Math]::Max(1.5, $dpiScale)
 
-$W = 660; $H = 616
-$pw = [int][Math]::Round($W * $renderScale)
-$ph = [int][Math]::Round($H * $renderScale)
-$rawBg = [LiquidGlassRenderer]::BuildWallpaper($pw, $ph, $PSScriptRoot)
-$microBg = [LiquidGlassRenderer]::MicroBlurWallpaper($rawBg, $pw, $ph, [Math]::Max(2, [int][Math]::Round(2.0 * $renderScale)))
-$pillBg = [LiquidGlassRenderer]::MicroBlurWallpaper($rawBg, $pw, $ph, [Math]::Max(5, [int][Math]::Round(5.5 * $renderScale)))
-
-$sceneBmp = [LiquidGlassRenderer]::RenderScene($W, $H, $renderScale, $rawBg, $microBg,
-    18, 18, 624, 580, 34,
-    36, 36, 588, 544, 30,
-    58, 134, 544, 58, 18,
-    58, 290, 544, 68, 18,
-    58, 372, 544, 146, 18)
-
-$btnPriNorm        = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 58, 218, 264, 52, $renderScale, 3)
-$btnPriHov         = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 58, 218, 264, 52, $renderScale, 4)
-$btnPriPress       = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 58, 218, 264, 52, $renderScale, 5)
-$btnSecNorm        = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 338, 218, 264, 52, $renderScale, 3)
-$btnSecHov         = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 338, 218, 264, 52, $renderScale, 4)
-$btnSecPress       = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 338, 218, 264, 52, $renderScale, 5)
-$btnMiniNorm       = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 485, 145, 106, 36, $renderScale, 6)
-$btnMiniHov        = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 485, 145, 106, 36, $renderScale, 7)
-$btnMiniPress      = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 485, 145, 106, 36, $renderScale, 8)
-$btnConflictsNorm  = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 424, 58, 138, 32, $renderScale, 6)
-$btnConflictsHov   = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 424, 58, 138, 32, $renderScale, 7)
-$btnConflictsPress = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 424, 58, 138, 32, $renderScale, 8)
-$btnCloseNorm      = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 570, 58, 32, 32, $renderScale, 6)
-$btnCloseHov       = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 570, 58, 32, 32, $renderScale, 7)
-$btnClosePress     = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 570, 58, 32, 32, $renderScale, 8)
-$btnVpnTgNorm      = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 74, 474, 248, 32, $renderScale, 6)
-$btnVpnTgHov       = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 74, 474, 248, 32, $renderScale, 7)
-$btnVpnTgPress     = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 74, 474, 248, 32, $renderScale, 8)
-$btnVpnWebNorm     = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 338, 474, 248, 32, $renderScale, 6)
-$btnVpnWebHov      = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 338, 474, 248, 32, $renderScale, 7)
-$btnVpnWebPress    = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 338, 474, 248, 32, $renderScale, 8)
-$resultCardBmp     = [LiquidGlassRenderer]::RenderGlassCardAt($rawBg, $pillBg, $W, $H, 80, 163, 500, 290, 28, $renderScale)
-$btnResultOkNorm   = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 226, 385, 208, 46, $renderScale, 0)
-$btnResultOkHov    = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 226, 385, 208, 46, $renderScale, 1)
-$btnResultOkPress  = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 226, 385, 208, 46, $renderScale, 2)
-$btnResultYesNorm  = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 133, 385, 212, 46, $renderScale, 0)
-$btnResultYesHov   = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 133, 385, 212, 46, $renderScale, 1)
-$btnResultYesPress = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 133, 385, 212, 46, $renderScale, 2)
-$btnResultNoNorm   = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 359, 385, 168, 46, $renderScale, 3)
-$btnResultNoHov    = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 359, 385, 168, 46, $renderScale, 4)
-$btnResultNoPress  = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 359, 385, 168, 46, $renderScale, 5)
-$btnResultClsNorm  = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 532, 179, 32, 32, $renderScale, 6)
-$btnResultClsHov   = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 532, 179, 32, 32, $renderScale, 7)
-$btnResultClsPress = [LiquidGlassRenderer]::RenderGlassPillAt($rawBg, $pillBg, $W, $H, 532, 179, 32, 32, $renderScale, 8)
+$W = 660; $H = 558
+$texTag = ($csTag + '_' + $W + 'x' + $H + '_' + ([int][Math]::Round($renderScale * 100)).ToString())
+$texCachePath = Join-Path $glassCacheDir ("TexCache_" + $script:ExpectedVersion + "_" + $texTag + ".bin")
+$tex = [LiquidGlassRenderer]::LoadOrRenderAllGuiTextures($W, $H, $renderScale, $PSScriptRoot, $texCachePath)
+$sceneBmp          = $tex[0]
+$resultCardBmp     = $tex[1]
+$btnPriNorm        = $tex[2][0];  $btnPriHov         = $tex[2][1];  $btnPriPress       = $tex[2][2]
+$btnSecNorm        = $tex[3][0];  $btnSecHov         = $tex[3][1];  $btnSecPress       = $tex[3][2]
+$btnMiniNorm       = $tex[4][0];  $btnMiniHov        = $tex[4][1];  $btnMiniPress      = $tex[4][2]
+$btnConflictsNorm  = $tex[5][0];  $btnConflictsHov   = $tex[5][1];  $btnConflictsPress = $tex[5][2]
+$btnCloseNorm      = $tex[6][0];  $btnCloseHov       = $tex[6][1];  $btnClosePress     = $tex[6][2]
+$btnVpnTgNorm      = $tex[7][0];  $btnVpnTgHov       = $tex[7][1];  $btnVpnTgPress     = $tex[7][2]
+$btnVpnWebNorm     = $tex[8][0];  $btnVpnWebHov      = $tex[8][1];  $btnVpnWebPress    = $tex[8][2]
+$btnResultOkNorm   = $tex[9][0];  $btnResultOkHov    = $tex[9][1];  $btnResultOkPress  = $tex[9][2]
+$btnResultYesNorm  = $tex[10][0]; $btnResultYesHov   = $tex[10][1]; $btnResultYesPress = $tex[10][2]
+$btnResultNoNorm   = $tex[11][0]; $btnResultNoHov    = $tex[11][1]; $btnResultNoPress  = $tex[11][2]
+$btnResultClsNorm  = $tex[12][0]; $btnResultClsHov   = $tex[12][1]; $btnResultClsPress = $tex[12][2]
 
 $subHintText = if ($WithRussian) { 'Патч и русский язык' } else { 'Патч региона' }
 $winTitle = "Antigravity $($script:ExpectedVersion) — Liquid Glass"
@@ -1075,7 +1558,7 @@ $winTitle = "Antigravity $($script:ExpectedVersion) — Liquid Glass"
                 <Image x:Name="ImgNorm" Stretch="Fill" Source="{Binding Tag.Normal, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgHov" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Hover, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgPress" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Pressed, RelativeSource={RelativeSource TemplatedParent}}"/>
-                <Canvas x:Name="RippleCanvas" IsHitTestVisible="False" ClipToBounds="True"/>
+                <Image x:Name="ImgWater" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" Effect="{StaticResource AmbientTextHalo}"/>
             </Grid>
             <ControlTemplate.Triggers>
@@ -1110,11 +1593,11 @@ $winTitle = "Antigravity $($script:ExpectedVersion) — Liquid Glass"
                             <TextBlock Text="$subHintText" Foreground="#E6F2FF" FontSize="12.5" Margin="0,3,0,0"
                                        Effect="{StaticResource CrispTextShadow}"/>
                         </StackPanel>
-                        <Button Grid.Column="1" Width="138" Height="32" Margin="0,0,8,0" VerticalAlignment="Top" Cursor="Hand"
+                        <Button Grid.Column="1" Width="352" Height="32" Margin="0,0,8,0" VerticalAlignment="Top" Cursor="Hand"
                                 x:Name="ConflictsBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0"
-                                ToolTip="Проверить следы старых модов и DNS-патчей Antigravity">
-                            <TextBlock Text="Старые моды…" Foreground="#FFFFFFFF" FontSize="12" FontWeight="SemiBold"
+                                ToolTip="Поиск и удаление следов прошлых установленных патчеров на Antigravity">
+                            <TextBlock Text="Поиск прошлых установленных патчеров на Antigravity" Foreground="#FFFFFFFF" FontSize="11" FontWeight="SemiBold"
                                        Effect="{StaticResource CrispTextShadow}"/>
                         </Button>
                         <Button Grid.Column="2" Width="32" Height="32" VerticalAlignment="Top" Cursor="Hand"
@@ -1189,16 +1672,12 @@ $winTitle = "Antigravity $($script:ExpectedVersion) — Liquid Glass"
                         </Grid>
                     </Grid>
 
-                    <!-- VPN Requirement & Sponsor Links Glass Capsule -->
-                    <Grid VerticalAlignment="Top" Margin="0,314,0,0" Height="146">
-                        <StackPanel Margin="16,12,16,48" VerticalAlignment="Top">
-                            <TextBlock Text="Для использования Antigravity нужен VPN"
-                                       Foreground="#FFFFFFFF" FontSize="12.5" FontWeight="SemiBold"
-                                       Effect="{StaticResource CrispTextShadow}"/>
-                            <TextBlock TextWrapping="Wrap" Foreground="#EBF4FF" FontSize="11.5" Margin="0,4,0,0"
-                                       Effect="{StaticResource CrispTextShadow}"
-                                       Text="🌐 Если вам нужен хороший VPN, который работает с Gemini и NotebookLM, также подойдёт для смены региона Epic Games Store, с рабочими белыми списками и большим количеством серверов, то можете его купить по одной из ссылок:"/>
-                        </StackPanel>
+                    <!-- VPN Capsule -->
+                    <Grid VerticalAlignment="Top" Margin="0,314,0,0" Height="88">
+                        <TextBlock Margin="16,12,16,0" VerticalAlignment="Top"
+                                   Text="Рекомендованный VPN для Antigravity"
+                                   Foreground="#FFFFFFFF" FontSize="12.5" FontWeight="SemiBold"
+                                   Effect="{StaticResource CrispTextShadow}"/>
                         <Grid VerticalAlignment="Bottom" Margin="16,0,16,12" Height="32">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -1386,166 +1865,12 @@ $ResultOkBtn.Tag    = [pscustomobject]@{ Normal = $btnResultOkNorm;  Hover = $bt
 $ResultYesBtn.Tag   = [pscustomobject]@{ Normal = $btnResultYesNorm; Hover = $btnResultYesHov; Pressed = $btnResultYesPress }
 $ResultNoBtn.Tag    = [pscustomobject]@{ Normal = $btnResultNoNorm;  Hover = $btnResultNoHov;  Pressed = $btnResultNoPress }
 
-$script:GlassStrokeHoverBrush = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromArgb(148, 215, 244, 255))
-$script:GlassStrokeHoverBrush.Freeze()
-$script:GlassStrokeClickBrush = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromArgb(232, 238, 250, 255))
-$script:GlassStrokeClickBrush.Freeze()
-$script:GlassStrokeEchoBrush = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromArgb(172, 130, 224, 255))
-$script:GlassStrokeEchoBrush.Freeze()
-
-$script:WaterHoverFillBrush = New-Object System.Windows.Media.RadialGradientBrush
-$script:WaterHoverFillBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(52, 125, 220, 255)), 0.0))
-$script:WaterHoverFillBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(30, 235, 248, 255)), 0.65))
-$script:WaterHoverFillBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(0, 255, 255, 255)), 1.0))
-$script:WaterHoverFillBrush.Freeze()
-
-$script:WaterClickFillBrush = New-Object System.Windows.Media.RadialGradientBrush
-$script:WaterClickFillBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(88, 100, 210, 255)), 0.0))
-$script:WaterClickFillBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(46, 200, 242, 255)), 0.62))
-$script:WaterClickFillBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(0, 255, 255, 255)), 1.0))
-$script:WaterClickFillBrush.Freeze()
-
-$script:WaterEaseCubic = New-Object System.Windows.Media.Animation.CubicEase
-$script:WaterEaseCubic.EasingMode = [System.Windows.Media.Animation.EasingMode]::EaseOut
-$script:WaterEaseCubic.Freeze()
-$script:WaterEaseQuart = New-Object System.Windows.Media.Animation.QuarticEase
-$script:WaterEaseQuart.EasingMode = [System.Windows.Media.Animation.EasingMode]::EaseOut
-$script:WaterEaseQuart.Freeze()
-
-function Sync-ButtonRippleClip($btn, $canvas) {
-    if ($null -eq $canvas) { return }
-    $bw = if ($btn.ActualWidth -gt 4) { $btn.ActualWidth } else { $btn.Width }
-    $bh = if ($btn.ActualHeight -gt 4) { $btn.ActualHeight } else { $btn.Height }
-    if ($bw -le 4 -or $bh -le 4 -or [double]::IsNaN($bw) -or [double]::IsNaN($bh)) { return }
-    $rad = [Math]::Max(4.0, ($bh - 4.0) * 0.5)
-    $rect = New-Object System.Windows.Rect 2.0, 2.0, ($bw - 4.0), ($bh - 4.0)
-    $clip = New-Object System.Windows.Media.RectangleGeometry $rect, $rad, $rad
-    $clip.Freeze()
-    $canvas.Clip = $clip
-}
-
-function Spawn-WaterWave($btn, [double]$x, [double]$y, [bool]$isClick) {
-    if (-not $btn.IsEnabled) { return }
-    $btn.ApplyTemplate() | Out-Null
-    $canvas = $btn.Template.FindName('RippleCanvas', $btn)
-    if ($null -eq $canvas) { return }
-    if ($null -eq $canvas.Clip) { Sync-ButtonRippleClip $btn $canvas }
-
-    while ($canvas.Children.Count -ge 10) {
-        $canvas.Children.RemoveAt(0)
-    }
-
-    $bw = [Math]::Max(32.0, $btn.ActualWidth)
-    $bh = [Math]::Max(32.0, $btn.ActualHeight)
-    $waves = if ($isClick) {
-        $maxSpan = [Math]::Max($bw, $bh) * 1.35
-        @(
-            @{ Base = 18.0; Target = [Math]::Max(86.0, $maxSpan); StartOp = 0.78; Dur = 560; Delay = 0;  Thick = 2.1; Stroke = $script:GlassStrokeClickBrush; Fill = $script:WaterClickFillBrush; Ease = $script:WaterEaseQuart },
-            @{ Base = 16.0; Target = [Math]::Max(72.0, $maxSpan * 0.86); StartOp = 0.62; Dur = 640; Delay = 90; Thick = 1.4; Stroke = $script:GlassStrokeEchoBrush;  Fill = $null;                      Ease = $script:WaterEaseCubic }
-        )
-    } else {
-        $hoverSpan = [Math]::Min(128.0, [Math]::Max(68.0, $bw * 0.48))
-        @(
-            @{ Base = 18.0; Target = $hoverSpan; StartOp = 0.46; Dur = 540; Delay = 0; Thick = 1.35; Stroke = $script:GlassStrokeHoverBrush; Fill = $script:WaterHoverFillBrush; Ease = $script:WaterEaseCubic }
-        )
-    }
-
-    foreach ($w in $waves) {
-        $el = New-Object System.Windows.Shapes.Ellipse
-        $el.Width = $w.Base
-        $el.Height = $w.Base
-        $el.Stroke = $w.Stroke
-        $el.StrokeThickness = $w.Thick
-        if ($null -ne $w.Fill) { $el.Fill = $w.Fill }
-        $el.Opacity = 0.0
-        $el.IsHitTestVisible = $false
-        $el.RenderTransformOrigin = New-Object System.Windows.Point 0.5, 0.5
-        $sc = New-Object System.Windows.Media.ScaleTransform 0.45, 0.45
-        $el.RenderTransform = $sc
-        [System.Windows.Controls.Canvas]::SetLeft($el, $x - ($w.Base * 0.5))
-        [System.Windows.Controls.Canvas]::SetTop($el, $y - ($w.Base * 0.5))
-        [void]$canvas.Children.Add($el)
-
-        $endScale = $w.Target / $w.Base
-        $dur = New-Object System.Windows.Duration ([TimeSpan]::FromMilliseconds($w.Dur))
-        $scAnim = New-Object System.Windows.Media.Animation.DoubleAnimation 0.45, $endScale, $dur
-        $scAnim.EasingFunction = $w.Ease
-
-        $opAnim = New-Object System.Windows.Media.Animation.DoubleAnimation $w.StartOp, 0.0, $dur
-        $opAnim.EasingFunction = $script:WaterEaseCubic
-        if ($w.Delay -gt 0) {
-            $begin = [TimeSpan]::FromMilliseconds($w.Delay)
-            $scAnim.BeginTime = $begin
-            $opAnim.BeginTime = $begin
-        }
-
-        $targetCanvas = $canvas
-        $targetEl = $el
-        $opAnim.Add_Completed({
-            try { [void]$targetCanvas.Children.Remove($targetEl) } catch {}
-        }.GetNewClosure())
-
-        $sc.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $scAnim)
-        $sc.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $scAnim)
-        $el.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $opAnim)
-    }
-}
-
-function Attach-GlassWaterRipples($btn) {
-    if ($null -eq $btn) { return }
-    $btn.Resources['RippleState'] = @{ LastTicks = [Environment]::TickCount - 1000; LastX = -999.0; LastY = -999.0 }
-    $btn.Add_Loaded({
-        param($s, $e)
-        try {
-            [void]$s.ApplyTemplate()
-            if ($null -ne $s.Template) {
-                $c = $s.Template.FindName('RippleCanvas', $s)
-                if ($null -ne $c) { Sync-ButtonRippleClip $s $c }
-            }
-        } catch {}
-    })
-    $btn.Add_SizeChanged({
-        param($s, $e)
-        try {
-            if ($null -ne $s.Template -and $s.IsLoaded) {
-                $c = $s.Template.FindName('RippleCanvas', $s)
-                if ($null -ne $c) { Sync-ButtonRippleClip $s $c }
-            }
-        } catch {}
-    })
-    $btn.Add_MouseEnter({
-        param($s, $e)
-        $pos = $e.GetPosition($s)
-        $st = $s.Resources['RippleState']
-        $st.LastTicks = [Environment]::TickCount
-        $st.LastX = $pos.X; $st.LastY = $pos.Y
-        Spawn-WaterWave $s $pos.X $pos.Y $false
-    })
-    $btn.Add_MouseMove({
-        param($s, $e)
-        $pos = $e.GetPosition($s)
-        $st = $s.Resources['RippleState']
-        $now = [Environment]::TickCount
-        if (($now - $st.LastTicks) -lt 45) { return }
-        $dx = $pos.X - $st.LastX; $dy = $pos.Y - $st.LastY
-        if (($dx * $dx + $dy * $dy) -lt 121.0) { return }
-        $st.LastTicks = $now
-        $st.LastX = $pos.X; $st.LastY = $pos.Y
-        Spawn-WaterWave $s $pos.X $pos.Y $false
-    })
-    $btn.Add_PreviewMouseLeftButtonDown({
-        param($s, $e)
-        $pos = $e.GetPosition($s)
-        Spawn-WaterWave $s $pos.X $pos.Y $true
-    })
-}
-
 foreach ($glassBtn in @(
     $CloseBtn, $ConflictsBtn, $BrowseBtn, $InstallBtn, $RestoreBtn,
     $VpnTgBtn, $VpnWebBtn, $ModalCloseBtn, $ModalBrowseBtn, $ModalManualBtn,
     $ResultCloseBtn, $ResultOkBtn, $ResultYesBtn, $ResultNoBtn
 )) {
-    Attach-GlassWaterRipples $glassBtn
+    [LiquidWaterManager]::Attach($glassBtn, $glassBtn.Tag.Normal, $glassBtn.Tag.Hover, $glassBtn.Tag.Pressed)
 }
 
 $script:ResultOnYes = $null
@@ -1743,7 +2068,7 @@ function Open-ConflictsDialog([bool]$AutoSelect = $false, [bool]$ElevateIfPossib
         Show-ResultModal 'Проверка недоступна' 'Файл проверки старых модов (Conflicts.ps1) не найден.' $true
         return
     }
-    $argsList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$conflicts`"")
+    $argsList = @('-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', "`"$conflicts`"")
     if ($AutoSelect) { $argsList += '-AutoSelect' }
     $curPath = $PathBox.Text.Trim()
     if (-not [string]::IsNullOrWhiteSpace($curPath)) {
@@ -1751,11 +2076,11 @@ function Open-ConflictsDialog([bool]$AutoSelect = $false, [bool]$ElevateIfPossib
     }
     if ($ElevateIfPossible) {
         try {
-            Start-Process -FilePath 'powershell.exe' -ArgumentList $argsList -Verb RunAs
+            Start-Process -FilePath 'powershell.exe' -ArgumentList $argsList -Verb RunAs -WindowStyle Hidden
             return
         } catch {}
     }
-    Start-Process -FilePath 'powershell.exe' -ArgumentList $argsList
+    Start-Process -FilePath 'powershell.exe' -ArgumentList $argsList -WindowStyle Hidden
 }
 
 $ConflictsBtn.Add_Click({
@@ -1848,8 +2173,92 @@ function Start-Action([bool]$rollback) {
     $script:Timer.Start()
 }
 
-$InstallBtn.Add_Click({ Start-Action $false })
-$RestoreBtn.Add_Click({ Start-Action $true })
+function Get-RunningAntigravityProcesses([string]$TargetApp) {
+    $normDir = ''
+    if (-not [string]::IsNullOrWhiteSpace($TargetApp)) {
+        try { $normDir = ([IO.Path]::GetFullPath($TargetApp)).TrimEnd('\') + '\' } catch {}
+    }
+    $found = New-Object 'System.Collections.Generic.List[object]'
+    $seenIds = New-Object 'System.Collections.Generic.HashSet[int]'
+    try {
+        $cimProcs = if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
+            Get-CimInstance Win32_Process -Filter "Name='Antigravity.exe' OR Name='language_server.exe'" -ErrorAction SilentlyContinue
+        } else {
+            Get-WmiObject Win32_Process -Filter "Name='Antigravity.exe' OR Name='language_server.exe'" -ErrorAction SilentlyContinue
+        }
+        foreach ($p in $cimProcs) {
+            $exe = [string]$p.ExecutablePath
+            $matchByName = ($p.Name -ieq 'Antigravity.exe')
+            $matchByDir = ($normDir -and -not [string]::IsNullOrWhiteSpace($exe) -and $exe.StartsWith($normDir, [StringComparison]::OrdinalIgnoreCase))
+            if (($matchByName -or $matchByDir) -and $seenIds.Add([int]$p.ProcessId)) {
+                [void]$found.Add([pscustomobject]@{ Id = [int]$p.ProcessId; Name = [string]$p.Name; Path = $exe })
+            }
+        }
+    } catch {
+        foreach ($p in (Get-Process -Name 'Antigravity' -ErrorAction SilentlyContinue)) {
+            if ($seenIds.Add([int]$p.Id)) {
+                [void]$found.Add([pscustomobject]@{ Id = [int]$p.Id; Name = $p.ProcessName; Path = '' })
+            }
+        }
+    }
+    $outArr = [object[]]$found.ToArray()
+    return $outArr
+}
+
+function Stop-AntigravityProcesses([string]$TargetApp) {
+    $list = @(Get-RunningAntigravityProcesses $TargetApp)
+    if ($list.Count -eq 0) { return $true }
+    foreach ($item in $list) {
+        try {
+            $proc = Get-Process -Id $item.Id -ErrorAction SilentlyContinue
+            if ($null -ne $proc -and $proc.MainWindowHandle -ne [IntPtr]::Zero) {
+                [void]$proc.CloseMainWindow()
+            }
+        } catch {}
+    }
+    $deadline = [DateTime]::UtcNow.AddMilliseconds(450)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        if ((@(Get-RunningAntigravityProcesses $TargetApp)).Count -eq 0) { return $true }
+        Start-Sleep -Milliseconds 60
+    }
+    foreach ($item in @(Get-RunningAntigravityProcesses $TargetApp)) {
+        try { Stop-Process -Id $item.Id -Force -ErrorAction SilentlyContinue } catch {}
+    }
+    $killDeadline = [DateTime]::UtcNow.AddMilliseconds(2500)
+    while ([DateTime]::UtcNow -lt $killDeadline) {
+        if ((@(Get-RunningAntigravityProcesses $TargetApp)).Count -eq 0) { return $true }
+        Start-Sleep -Milliseconds 80
+    }
+    return ((@(Get-RunningAntigravityProcesses $TargetApp)).Count -eq 0)
+}
+
+function Request-Action([bool]$rollback) {
+    if ($null -ne $script:Worker) { return }
+    $chosen = $PathBox.Text.Trim()
+    $running = @(Get-RunningAntigravityProcesses $chosen)
+    if ($running.Count -gt 0) {
+        $actionWord = if ($rollback) { 'восстановлением оригинальных файлов' } else { 'установкой патча' }
+        $msg = "У вас сейчас открыт или работает в фоне Antigravity (процессов: $($running.Count)).`r`nЗакройте все процессы Antigravity перед $actionWord."
+        $onCloseAndRun = {
+            $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#64D2FF')
+            $StatusText.Text = 'Завершение процессов Antigravity…'
+            $closedOk = Stop-AntigravityProcesses $chosen
+            if (-not $closedOk) {
+                $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#FF453A')
+                $StatusText.Text = 'Не удалось автоматически закрыть все процессы Antigravity.'
+                Show-ResultModal 'Не удалось закрыть Antigravity' 'Некоторые фоновые процессы Antigravity не удалось остановить. Закройте Antigravity вручную и попробуйте снова.' $true
+                return
+            }
+            Start-Action $rollback
+        }.GetNewClosure()
+        Show-ResultModal 'Antigravity сейчас открыт' $msg $true $onCloseAndRun 'Закрыть и продолжить' 'Отмена'
+        return
+    }
+    Start-Action $rollback
+}
+
+$InstallBtn.Add_Click({ Request-Action $false })
+$RestoreBtn.Add_Click({ Request-Action $true })
 
 $script:ConflictScanDone = $false
 $script:ConflictWorker = $null

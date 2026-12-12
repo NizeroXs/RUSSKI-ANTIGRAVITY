@@ -5,8 +5,6 @@
 )
 # Optional legacy Antigravity mod / DNS-patch detector. Changes nothing without explicit user confirmation.
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-
 function Get-FileSha256([string]$Path) {
     $sha = [Security.Cryptography.SHA256]::Create()
     $stream = [IO.File]::OpenRead($Path)
@@ -303,96 +301,440 @@ if ($ReadOnly) {
     } | ConvertTo-Json -Depth 6
     return
 }
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Drawing
 
-$form = New-Object System.Windows.Forms.Form
-$form.Text = 'Проверка и удаление старых модов и DNS-патчей Antigravity'
-$form.StartPosition = 'CenterScreen'
-$form.Size = New-Object System.Drawing.Size(780, 560)
-$form.MinimumSize = New-Object System.Drawing.Size(780, 560)
-$form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
-
-$note = New-Object System.Windows.Forms.Label
-$note.Location = New-Object System.Drawing.Point(15, 14)
-$note.Size = New-Object System.Drawing.Size(735, 62)
-$note.Anchor = 'Top,Left,Right'
-$note.Text = "Отметьте только те точно распознанные следы старых патчей Antigravity, которые хотите удалить.`r`nVPN-клиенты и неизвестные системные настройки не затрагиваются. Перед удалением создаются резервные копии."
-$form.Controls.Add($note)
-
-$list = New-Object System.Windows.Forms.CheckedListBox
-$list.Location = New-Object System.Drawing.Point(15, 82)
-$list.Size = New-Object System.Drawing.Size(735, 290)
-$list.Anchor = 'Top,Bottom,Left,Right'
-$list.CheckOnClick = $true
-$list.HorizontalScrollbar = $true
-foreach ($item in $items) {
-    $suffix = if ($item.NeedsAdmin -and !$isAdmin) { ' [нужны права администратора]' } else { '' }
-    $checked = ($AutoSelect -and $item.Kind -ne 'process-unverified' -and ($isAdmin -or -not $item.NeedsAdmin))
-    [void]$list.Items.Add(($item.Label + $suffix), $checked)
+$installScriptPath = Join-Path $PSScriptRoot 'Install.ps1'
+if (!(Test-Path -LiteralPath $installScriptPath)) {
+    throw 'Не найден файл Install.ps1 для загрузки движка интерфейса.'
 }
-$form.Controls.Add($list)
+$installText = [IO.File]::ReadAllText($installScriptPath, [Text.Encoding]::UTF8)
+$csMatch = [regex]::Match($installText, "(?s)\`$glassCs\s*=\s*@'\r?\n(.*?)\r?\n'@")
+if (-not $csMatch.Success) {
+    throw 'Не удалось загрузить модуль LiquidGlassRenderer из Install.ps1.'
+}
+$glassCs = $csMatch.Groups[1].Value
+$csSha = [Security.Cryptography.SHA256]::Create()
+try {
+    $csTag = ([BitConverter]::ToString($csSha.ComputeHash([Text.Encoding]::UTF8.GetBytes($glassCs))) -replace '-', '').Substring(0, 16).ToLowerInvariant()
+} finally {
+    $csSha.Dispose()
+}
+$glassCacheDir = Join-Path $env:LOCALAPPDATA 'Antigravity-RU-Patcher\cache'
+$glassDllPath = Join-Path $glassCacheDir ("GlassEngine_" + $csTag + ".dll")
+$glassLoaded = $false
+if (Test-Path -LiteralPath $glassDllPath) {
+    try {
+        [void][Reflection.Assembly]::LoadFrom($glassDllPath)
+        $glassLoaded = ($null -ne ('LiquidWaterManager' -as [Type]))
+    } catch {
+        $glassLoaded = $false
+    }
+}
+if (-not $glassLoaded) {
+    $refs = @('System.Drawing', 'System.Windows.Forms', 'PresentationCore', 'WindowsBase', 'PresentationFramework', 'System.Xaml')
+    try {
+        New-Item -ItemType Directory -Force -Path $glassCacheDir | Out-Null
+        if (Test-Path -LiteralPath $glassDllPath) { Remove-Item -LiteralPath $glassDllPath -Force -ErrorAction SilentlyContinue }
+        Add-Type -ReferencedAssemblies $refs -OutputAssembly $glassDllPath -TypeDefinition $glassCs
+        [void][Reflection.Assembly]::LoadFrom($glassDllPath)
+    } catch {
+        Add-Type -ReferencedAssemblies $refs -TypeDefinition $glassCs
+    }
+}
 
-$status = New-Object System.Windows.Forms.Label
-$status.Location = New-Object System.Drawing.Point(15, 382)
-$status.Size = New-Object System.Drawing.Size(735, 58)
-$status.Anchor = 'Bottom,Left,Right'
-$status.Text = if ($items.Count -eq 0) {
-    'Известные следы старых модов и DNS-патчей не найдены.'
+$dpiScale = 1.25
+try {
+    $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
+    $dpiScale = [Math]::Max(1.0, [Math]::Min(2.0, $g.DpiX / 96.0))
+    $g.Dispose()
+} catch {}
+$renderScale = [Math]::Max(1.5, $dpiScale)
+
+$W = 780; $H = 560
+$tex = [LiquidGlassRenderer]::RenderConflictsGuiTextures($W, $H, $renderScale, $PSScriptRoot)
+$sceneBmp          = $tex[0]
+$resultCardBmp     = $tex[1]
+$btnApplyNorm      = $tex[2][0];  $btnApplyHov      = $tex[2][1];  $btnApplyPress      = $tex[2][2]
+$btnSelNorm        = $tex[3][0];  $btnSelHov        = $tex[3][1];  $btnSelPress        = $tex[3][2]
+$btnCloseFootNorm  = $tex[4][0];  $btnCloseFootHov  = $tex[4][1];  $btnCloseFootPress  = $tex[4][2]
+$btnElevNorm       = $tex[5][0];  $btnElevHov       = $tex[5][1];  $btnElevPress       = $tex[5][2]
+$btnWinCloseNorm   = $tex[6][0];  $btnWinCloseHov   = $tex[6][1];  $btnWinClosePress   = $tex[6][2]
+$btnResultOkNorm   = $tex[7][0];  $btnResultOkHov   = $tex[7][1];  $btnResultOkPress   = $tex[7][2]
+$btnResultYesNorm  = $tex[8][0];  $btnResultYesHov  = $tex[8][1];  $btnResultYesPress  = $tex[8][2]
+$btnResultNoNorm   = $tex[9][0];  $btnResultNoHov   = $tex[9][1];  $btnResultNoPress   = $tex[9][2]
+$btnResultClsNorm  = $tex[10][0]; $btnResultClsHov  = $tex[10][1]; $btnResultClsPress  = $tex[10][2]
+
+$showElevate = (-not $isAdmin -and @($items | Where-Object { $_.NeedsAdmin }).Count -gt 0)
+$elevateVisibility = if ($showElevate) { 'Visible' } else { 'Collapsed' }
+$statusMsgText = if ($items.Count -eq 0) {
+    'Известные следы прошлых патчеров и DNS-патчей не найдены.'
 } elseif ($AutoSelect) {
     "Найдено компонентов: $($items.Count). Доступные проверенные элементы отмечены — проверьте список и подтвердите удаление."
 } else {
     "Найдено компонентов: $($items.Count). По умолчанию ничего не отмечено."
 }
-if ($warnings.Count) { $status.Text += ' ' + ($warnings -join ' ') }
-$form.Controls.Add($status)
+if ($warnings.Count) { $statusMsgText += ' ' + ($warnings -join ' ') }
+$statusDotColor = if ($items.Count -eq 0) { '#30D158' } else { '#FF9F0A' }
 
-$apply = New-Object System.Windows.Forms.Button
-$apply.Location = New-Object System.Drawing.Point(15, 456)
-$apply.Size = New-Object System.Drawing.Size(185, 38)
-$apply.Anchor = 'Bottom,Left'
-$apply.Text = 'Удалить выбранное'
-$form.Controls.Add($apply)
+[xml]$xaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Поиск и удаление прошлых патчеров Antigravity"
+        Width="$W" Height="$H"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        FontFamily="Segoe UI">
+    <Window.Resources>
+        <DropShadowEffect x:Key="CrispTextShadow" Color="#000000" BlurRadius="4.5" ShadowDepth="2.2" Direction="300" Opacity="1" RenderingBias="Quality"/>
+        <DropShadowEffect x:Key="AmbientTextHalo" Color="#000000" BlurRadius="10" ShadowDepth="0" Opacity="0.98" RenderingBias="Quality"/>
+        <ControlTemplate x:Key="GlassButtonTemplate" TargetType="Button">
+            <Grid x:Name="BtnRoot" Background="Transparent" ClipToBounds="True">
+                <Image x:Name="ImgNorm" Stretch="Fill" Source="{Binding Tag.Normal, RelativeSource={RelativeSource TemplatedParent}}"/>
+                <Image x:Name="ImgHov" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Hover, RelativeSource={RelativeSource TemplatedParent}}"/>
+                <Image x:Name="ImgPress" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Pressed, RelativeSource={RelativeSource TemplatedParent}}"/>
+                <Image x:Name="ImgWater" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" Effect="{StaticResource AmbientTextHalo}"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="ImgHov" Property="Opacity" Value="1"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter TargetName="ImgPress" Property="Opacity" Value="1"/>
+                    <Setter TargetName="BtnRoot" Property="Margin" Value="0,1,0,-1"/>
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter TargetName="BtnRoot" Property="Opacity" Value="0.45"/>
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+        <Style x:Key="GlassCheckBoxStyle" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#F2F7FF"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Padding" Value="8,4,8,4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border x:Name="Box" Width="18" Height="18" CornerRadius="6" BorderThickness="1.2"
+                                        BorderBrush="#99DCEEFF" Background="#2809152B" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <TextBlock x:Name="Mark" Text="✓" Foreground="#FFFFFFFF" FontSize="12" FontWeight="Bold"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                </Border>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="#CC0A84FF"/>
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#E6FFFFFF"/>
+                                <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#FFFFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Grid x:Name="DragSurface" Width="$W" Height="$H" Background="Transparent" UseLayoutRounding="True" SnapsToDevicePixels="True">
+        <Image x:Name="SceneImg" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
+        <Border Margin="36,36,36,36" CornerRadius="30" Background="Transparent">
+            <Grid>
+                <Grid Margin="20,22,20,22" Effect="{StaticResource AmbientTextHalo}">
+                    <!-- Header -->
+                    <Grid VerticalAlignment="Top" Height="64">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Top">
+                            <TextBlock Text="Поиск прошлых установленных патчеров на Antigravity" Foreground="#FFFFFFFF" FontSize="19" FontWeight="SemiBold"
+                                       Effect="{StaticResource CrispTextShadow}"/>
+                            <TextBlock Text="Отметьте только точно распознанные следы старых патчей. VPN-клиенты и неизвестные настройки не затрагиваются."
+                                       Foreground="#DCF0FF" FontSize="11.8" Margin="0,4,12,0" TextWrapping="Wrap"
+                                       Effect="{StaticResource CrispTextShadow}"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Width="32" Height="32" VerticalAlignment="Top" Cursor="Hand"
+                                x:Name="WinCloseBtn" Template="{StaticResource GlassButtonTemplate}"
+                                FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0" ToolTip="Закрыть">
+                            <TextBlock Text="✕" Foreground="#FFFFFFFF" FontSize="12.5" FontWeight="SemiBold"
+                                       Effect="{StaticResource CrispTextShadow}"/>
+                        </Button>
+                    </Grid>
 
-$selectAllBtn = New-Object System.Windows.Forms.Button
-$selectAllBtn.Location = New-Object System.Drawing.Point(210, 456)
-$selectAllBtn.Size = New-Object System.Drawing.Size(155, 38)
-$selectAllBtn.Anchor = 'Bottom,Left'
-$selectAllBtn.Text = 'Выбрать доступные'
-$selectAllBtn.Enabled = ($items.Count -gt 0)
-$selectAllBtn.Add_Click({
-    for ($i = 0; $i -lt $items.Count; $i++) {
+                    <!-- Scrollable items glass card -->
+                    <Grid VerticalAlignment="Top" Margin="0,76,0,0" Height="254">
+                        <ScrollViewer Margin="10,10,10,10" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="ItemsHost"/>
+                        </ScrollViewer>
+                        <TextBlock x:Name="EmptyHint" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Text="Сторонние или старые патчеры не обнаружены" Foreground="#CBE4FF" FontSize="13.5"
+                                   Effect="{StaticResource CrispTextShadow}"/>
+                    </Grid>
+
+                    <!-- Status pill -->
+                    <Grid VerticalAlignment="Top" Margin="0,340,0,0" Height="48">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,16,0">
+                            <Ellipse x:Name="StatusDot" Width="10" Height="10" Fill="$statusDotColor" Margin="0,2,10,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="StatusText" TextWrapping="Wrap" Foreground="#FFFFFFFF" FontSize="12"
+                                       MaxWidth="612" VerticalAlignment="Center" Effect="{StaticResource CrispTextShadow}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Action buttons -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Height="42">
+                        <Button Width="166" Height="42" Cursor="Hand"
+                                x:Name="ApplyBtn" Template="{StaticResource GlassButtonTemplate}"
+                                FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
+                            <TextBlock Text="Удалить выбранное" Foreground="#FFFFFFFF" FontSize="13" FontWeight="SemiBold"
+                                       Effect="{StaticResource CrispTextShadow}"/>
+                        </Button>
+                        <Button Width="152" Height="42" Margin="10,0,0,0" Cursor="Hand"
+                                x:Name="SelectAllBtn" Template="{StaticResource GlassButtonTemplate}"
+                                FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
+                            <TextBlock Text="Выбрать доступные" Foreground="#FFFFFFFF" FontSize="12.8" FontWeight="SemiBold"
+                                       Effect="{StaticResource CrispTextShadow}"/>
+                        </Button>
+                        <Button Width="96" Height="42" Margin="10,0,0,0" Cursor="Hand"
+                                x:Name="CloseFootBtn" Template="{StaticResource GlassButtonTemplate}"
+                                FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
+                            <TextBlock Text="Закрыть" Foreground="#FFFFFFFF" FontSize="13" FontWeight="SemiBold"
+                                       Effect="{StaticResource CrispTextShadow}"/>
+                        </Button>
+                        <Button Width="224" Height="42" Margin="10,0,0,0" Cursor="Hand" Visibility="$elevateVisibility"
+                                x:Name="ElevateBtn" Template="{StaticResource GlassButtonTemplate}"
+                                FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
+                            <TextBlock Text="Перезапустить от администратора" Foreground="#FFFFFFFF" FontSize="12" FontWeight="SemiBold"
+                                       Effect="{StaticResource CrispTextShadow}"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- iOS 27 Liquid Glass modal -->
+                <Grid x:Name="ResultOverlay" Visibility="Collapsed">
+                    <Border CornerRadius="30" Background="#9E02050D"/>
+                    <Grid Width="500" Height="290" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Image x:Name="ResultCardImg" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <Button Width="32" Height="32" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,16,0" Cursor="Hand"
+                                x:Name="ResultCloseBtn" Template="{StaticResource GlassButtonTemplate}"
+                                FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0" ToolTip="Закрыть">
+                            <TextBlock Text="✕" Foreground="#FFFFFFFF" FontSize="12.5" FontWeight="SemiBold"
+                                       Effect="{StaticResource CrispTextShadow}"/>
+                        </Button>
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="436" Margin="28,18,28,74">
+                            <Border x:Name="ResultIconBadge" Width="52" Height="52" CornerRadius="17" HorizontalAlignment="Center"
+                                    BorderThickness="1" BorderBrush="#99FFFFFF" Margin="0,0,0,14">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#E634C759" Offset="0"/>
+                                        <GradientStop Color="#E600C7BE" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                                <TextBlock x:Name="ResultIconGlyph" Text="✓" Foreground="#FFFFFFFF" FontSize="24" FontWeight="Bold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Effect="{StaticResource CrispTextShadow}"/>
+                            </Border>
+                            <TextBlock x:Name="ResultTitleText" Text="Готово" Foreground="#FFFFFFFF"
+                                       FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                       TextAlignment="Center" Effect="{StaticResource CrispTextShadow}"/>
+                            <TextBlock x:Name="ResultMessageText" Text=""
+                                       Foreground="#EBF4FF" FontSize="12.8" LineHeight="18" TextWrapping="Wrap" TextAlignment="Center"
+                                       MaxHeight="94" TextTrimming="CharacterEllipsis"
+                                       Margin="0,10,0,0" Effect="{StaticResource CrispTextShadow}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,22">
+                            <Button Width="208" Height="46" Cursor="Hand"
+                                    x:Name="ResultOkBtn" Template="{StaticResource GlassButtonTemplate}"
+                                    FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
+                                <TextBlock Text="ОК" Foreground="#FFFFFFFF" FontSize="14.5" FontWeight="SemiBold"
+                                           Effect="{StaticResource CrispTextShadow}"/>
+                            </Button>
+                            <Button Width="212" Height="46" Cursor="Hand" Visibility="Collapsed"
+                                    x:Name="ResultYesBtn" Template="{StaticResource GlassButtonTemplate}"
+                                    FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
+                                <TextBlock Text="Удалить" Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"
+                                           Effect="{StaticResource CrispTextShadow}"/>
+                            </Button>
+                            <Button Width="168" Height="46" Margin="14,0,0,0" Cursor="Hand" Visibility="Collapsed"
+                                    x:Name="ResultNoBtn" Template="{StaticResource GlassButtonTemplate}"
+                                    FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
+                                <TextBlock Text="Отмена" Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"
+                                           Effect="{StaticResource CrispTextShadow}"/>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
+"@
+
+$reader = New-Object System.Xml.XmlNodeReader $xaml
+$win = [Windows.Markup.XamlReader]::Load($reader)
+
+$SceneImg = $win.FindName('SceneImg'); $SceneImg.Source = $sceneBmp
+$DragSurface = $win.FindName('DragSurface')
+$WinCloseBtn = $win.FindName('WinCloseBtn')
+$ItemsHost = $win.FindName('ItemsHost')
+$EmptyHint = $win.FindName('EmptyHint')
+$StatusText = $win.FindName('StatusText'); $StatusText.Text = $statusMsgText
+$ApplyBtn = $win.FindName('ApplyBtn')
+$SelectAllBtn = $win.FindName('SelectAllBtn')
+$CloseFootBtn = $win.FindName('CloseFootBtn')
+$ElevateBtn = $win.FindName('ElevateBtn')
+$ResultOverlay = $win.FindName('ResultOverlay')
+$ResultCardImg = $win.FindName('ResultCardImg'); $ResultCardImg.Source = $resultCardBmp
+$ResultCloseBtn = $win.FindName('ResultCloseBtn')
+$ResultIconBadge = $win.FindName('ResultIconBadge')
+$ResultIconGlyph = $win.FindName('ResultIconGlyph')
+$ResultTitleText = $win.FindName('ResultTitleText')
+$ResultMessageText = $win.FindName('ResultMessageText')
+$ResultOkBtn = $win.FindName('ResultOkBtn')
+$ResultYesBtn = $win.FindName('ResultYesBtn')
+$ResultNoBtn = $win.FindName('ResultNoBtn')
+
+$ApplyBtn.Tag       = [pscustomobject]@{ Normal = $btnApplyNorm;     Hover = $btnApplyHov;     Pressed = $btnApplyPress }
+$SelectAllBtn.Tag   = [pscustomobject]@{ Normal = $btnSelNorm;       Hover = $btnSelHov;       Pressed = $btnSelPress }
+$CloseFootBtn.Tag   = [pscustomobject]@{ Normal = $btnCloseFootNorm; Hover = $btnCloseFootHov; Pressed = $btnCloseFootPress }
+$ElevateBtn.Tag     = [pscustomobject]@{ Normal = $btnElevNorm;      Hover = $btnElevHov;      Pressed = $btnElevPress }
+$WinCloseBtn.Tag    = [pscustomobject]@{ Normal = $btnWinCloseNorm;  Hover = $btnWinCloseHov;  Pressed = $btnWinClosePress }
+$ResultCloseBtn.Tag = [pscustomobject]@{ Normal = $btnResultClsNorm; Hover = $btnResultClsHov; Pressed = $btnResultClsPress }
+$ResultOkBtn.Tag    = [pscustomobject]@{ Normal = $btnResultOkNorm;  Hover = $btnResultOkHov;  Pressed = $btnResultOkPress }
+$ResultYesBtn.Tag   = [pscustomobject]@{ Normal = $btnResultYesNorm; Hover = $btnResultYesHov; Pressed = $btnResultYesPress }
+$ResultNoBtn.Tag    = [pscustomobject]@{ Normal = $btnResultNoNorm;  Hover = $btnResultNoHov;  Pressed = $btnResultNoPress }
+
+foreach ($gb in @($ApplyBtn, $SelectAllBtn, $CloseFootBtn, $ElevateBtn, $WinCloseBtn, $ResultCloseBtn, $ResultOkBtn, $ResultYesBtn, $ResultNoBtn)) {
+    [LiquidWaterManager]::Attach($gb, $gb.Tag.Normal, $gb.Tag.Hover, $gb.Tag.Pressed)
+}
+
+$checkBoxes = New-Object 'System.Collections.Generic.List[object]'
+$checkStyle = $win.Resources['GlassCheckBoxStyle']
+if ($items.Count -eq 0) {
+    $EmptyHint.Visibility = 'Visible'
+    $SelectAllBtn.IsEnabled = $false
+} else {
+    for ($idx = 0; $idx -lt $items.Count; $idx++) {
+        $item = $items[$idx]
+        $suffix = if ($item.NeedsAdmin -and !$isAdmin) { ' [нужны права администратора]' } else { '' }
+        $cb = New-Object System.Windows.Controls.CheckBox
+        $cb.Style = $checkStyle
+        $cb.Tag = $idx
+        $cb.IsChecked = [bool]($AutoSelect -and $item.Kind -ne 'process-unverified' -and ($isAdmin -or -not $item.NeedsAdmin))
+        $tb = New-Object System.Windows.Controls.TextBlock
+        $tb.Text = ($item.Label + $suffix)
+        $tb.Foreground = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#F2F7FF')
+        $tb.Effect = $win.Resources['CrispTextShadow']
+        $cb.Content = $tb
+        [void]$ItemsHost.Children.Add($cb)
+        [void]$checkBoxes.Add($cb)
+    }
+}
+
+$script:ModalYesAction = $null
+$script:ModalCloseAfter = $false
+function Hide-ConflictsModal {
+    $ResultOverlay.Visibility = 'Collapsed'
+    $shouldClose = $script:ModalCloseAfter
+    $script:ModalYesAction = $null
+    $script:ModalCloseAfter = $false
+    if ($shouldClose) { $win.Close() }
+}
+function Show-ConflictsModal([string]$Title, [string]$Message, [bool]$IsWarn = $false, [scriptblock]$OnYes = $null, [bool]$CloseAfter = $false) {
+    $ResultTitleText.Text = $Title
+    $ResultMessageText.Text = $Message
+    $ResultIconGlyph.Text = if ($IsWarn) { '!' } else { '✓' }
+
+    $badgeBrush = New-Object System.Windows.Media.LinearGradientBrush
+    $badgeBrush.StartPoint = New-Object System.Windows.Point 0, 0
+    $badgeBrush.EndPoint = New-Object System.Windows.Point 1, 1
+    if ($IsWarn) {
+        $badgeBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(230, 255, 159, 10)), 0.0))
+        $badgeBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(230, 255, 69, 58)), 1.0))
+    } else {
+        $badgeBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(230, 52, 199, 89)), 0.0))
+        $badgeBrush.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.Color]::FromArgb(230, 0, 199, 190)), 1.0))
+    }
+    $badgeBrush.Freeze()
+    $ResultIconBadge.Background = $badgeBrush
+
+    $script:ModalYesAction = $OnYes
+    $script:ModalCloseAfter = $CloseAfter
+    if ($null -ne $OnYes) {
+        $ResultOkBtn.Visibility = 'Collapsed'
+        $ResultYesBtn.Visibility = 'Visible'
+        $ResultNoBtn.Visibility = 'Visible'
+    } else {
+        $ResultOkBtn.Visibility = 'Visible'
+        $ResultYesBtn.Visibility = 'Collapsed'
+        $ResultNoBtn.Visibility = 'Collapsed'
+    }
+    $ResultOverlay.Visibility = 'Visible'
+}
+
+$ResultCloseBtn.Add_Click({ Hide-ConflictsModal })
+$ResultOkBtn.Add_Click({ Hide-ConflictsModal })
+$ResultNoBtn.Add_Click({ Hide-ConflictsModal })
+$ResultYesBtn.Add_Click({
+    $cb = $script:ModalYesAction
+    $script:ModalYesAction = $null
+    $script:ModalCloseAfter = $false
+    $ResultOverlay.Visibility = 'Collapsed'
+    if ($null -ne $cb) { & $cb }
+})
+
+function Test-InteractiveNode($node) {
+    $cur = $node
+    while ($null -ne $cur) {
+        if ($cur -is [System.Windows.Controls.Primitives.ButtonBase] -or
+            $cur -is [System.Windows.Controls.ScrollViewer] -or
+            $cur -is [System.Windows.Controls.Primitives.ScrollBar]) {
+            return $true
+        }
+        if ($cur -is [System.Windows.Media.Visual] -or $cur -is [System.Windows.Media.Media3D.Visual3D]) {
+            $cur = [System.Windows.Media.VisualTreeHelper]::GetParent($cur)
+        } elseif ($cur -is [System.Windows.DependencyObject]) {
+            $cur = [System.Windows.LogicalTreeHelper]::GetParent($cur)
+        } else {
+            break
+        }
+    }
+    return $false
+}
+$DragSurface.Add_MouseLeftButtonDown({
+    if ($_.Handled -or $_.ChangedButton -ne [System.Windows.Input.MouseButton]::Left -or $_.ButtonState -ne [System.Windows.Input.MouseButtonState]::Pressed) { return }
+    if (Test-InteractiveNode $_.OriginalSource) { return }
+    try { $win.DragMove() } catch {}
+})
+$WinCloseBtn.Add_Click({ $win.Close() })
+$CloseFootBtn.Add_Click({ $win.Close() })
+
+$SelectAllBtn.Add_Click({
+    for ($i = 0; $i -lt $checkBoxes.Count; $i++) {
         $it = $items[$i]
         if ($it.Kind -ne 'process-unverified' -and ($isAdmin -or -not $it.NeedsAdmin)) {
-            $list.SetItemChecked($i, $true)
+            $checkBoxes[$i].IsChecked = $true
         }
     }
 })
-$form.Controls.Add($selectAllBtn)
 
-$cancel = New-Object System.Windows.Forms.Button
-$cancel.Location = New-Object System.Drawing.Point(375, 456)
-$cancel.Size = New-Object System.Drawing.Size(120, 38)
-$cancel.Anchor = 'Bottom,Left'
-$cancel.Text = 'Закрыть'
-$cancel.Add_Click({ $form.Close() })
-$form.Controls.Add($cancel)
-
-if (-not $isAdmin -and @($items | Where-Object { $_.NeedsAdmin }).Count -gt 0) {
-    $elevate = New-Object System.Windows.Forms.Button
-    $elevate.Location = New-Object System.Drawing.Point(505, 456)
-    $elevate.Size = New-Object System.Drawing.Size(245, 38)
-    $elevate.Anchor = 'Bottom,Left'
-    $elevate.Text = 'Перезапустить от администратора'
-    $elevate.Add_Click({
-        try {
-            $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
-            if ($AutoSelect) { $argList += '-AutoSelect' }
-            if (-not [string]::IsNullOrWhiteSpace($AppPath)) { $argList += @('-AppPath', "`"$AppPath`"") }
-            Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -Verb RunAs
-            $form.Close()
-        } catch {}
-    })
-    $form.Controls.Add($elevate)
-}
+$ElevateBtn.Add_Click({
+    try {
+        $argList = @('-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
+        if ($AutoSelect) { $argList += '-AutoSelect' }
+        if (-not [string]::IsNullOrWhiteSpace($AppPath)) { $argList += @('-AppPath', "`"$AppPath`"") }
+        Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -Verb RunAs -WindowStyle Hidden
+        $win.Close()
+    } catch {}
+})
 
 function Get-KindPriority([string]$Kind) {
     switch ($Kind) {
@@ -407,200 +749,200 @@ function Get-KindPriority([string]$Kind) {
     }
 }
 
-$apply.Add_Click({
+$ApplyBtn.Add_Click({
     try {
-        $selected = @($list.CheckedIndices | ForEach-Object { $items[[int]$_] } | Sort-Object { Get-KindPriority $_.Kind })
+        $selected = @($checkBoxes | Where-Object { $_.IsChecked } | ForEach-Object { $items[[int]$_.Tag] } | Sort-Object { Get-KindPriority $_.Kind })
         if (!$selected.Count) { throw 'Сначала отметьте нужные компоненты.' }
         if (@($selected | Where-Object { $_.Kind -eq 'process-unverified' }).Count -gt 0 -or
             (!$isAdmin -and @($selected | Where-Object NeedsAdmin).Count -gt 0)) {
             throw 'Для проверки пути запущенного ag_dns.exe и удаления системных компонентов нажмите «Перезапустить от администратора».'
         }
 
-        $description = ($selected | ForEach-Object { '• ' + $_.Label }) -join [Environment]::NewLine
-        $message = "Подтвердите удаление выбранных старых компонентов Antigravity.`r`nОстановка ag_dns.exe и удаление правил может изменить сетевую маршрутизацию для доменов Antigravity. Перед удалением создаются резервные копии.`r`n`r`n$description"
-        if ([System.Windows.Forms.MessageBox]::Show($form, $message, 'Подтверждение удаления', 'YesNo', 'Warning') -ne [System.Windows.Forms.DialogResult]::Yes) { return }
+        $description = ($selected | Select-Object -First 4 | ForEach-Object { '• ' + $_.Label }) -join [Environment]::NewLine
+        if ($selected.Count -gt 4) { $description += [Environment]::NewLine + "• … и ещё $($selected.Count - 4)" }
+        $message = "Будет удалено компонентов: $($selected.Count). Перед удалением создаются резервные копии.`r`n$description"
 
-        $apply.Enabled = $false
-        $selectAllBtn.Enabled = $false
-        $form.UseWaitCursor = $true
-        $backupDir = Join-Path $env:LOCALAPPDATA ('Antigravity-RU-Patcher\conflicts-backup\' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N'))
-        New-Item -Path $backupDir -ItemType Directory -Force | Out-Null
-
-        $removed = New-Object System.Collections.ArrayList
-        $errors = New-Object System.Collections.ArrayList
-        $flushDns = $false
-        $counter = 0
-
-        foreach ($item in $selected) {
-            $counter++
+        $doRemove = {
+            $ApplyBtn.IsEnabled = $false
+            $SelectAllBtn.IsEnabled = $false
             try {
-                switch ($item.Kind) {
-                    'process' {
-                        $pidInt = [int]$item.Id
-                        $live = @(Get-Win32Processes "ProcessId = $pidInt") | Select-Object -First 1
-                        if (-not $live) {
-                            # Process already exited before deletion
-                            break
-                        }
-                        $liveExe = Normalize-FullPath ([string]$live.ExecutablePath)
-                        if ([string]::IsNullOrWhiteSpace($liveExe) -or -not ($liveExe.Equals($item.Snapshot, [StringComparison]::OrdinalIgnoreCase)) -or -not (Test-KnownHelperPath $liveExe)) {
-                            throw 'Путь процесса изменился или не принадлежит известному моду Antigravity.'
-                        }
-                        @{ ProcessId = $pidInt; ExecutablePath = $liveExe; CommandLine = [string]$live.CommandLine } | Export-Clixml -LiteralPath (Join-Path $backupDir ("process-{0}.clixml" -f $counter)) -ErrorAction Stop
-                        Stop-Process -Id $pidInt -Force -ErrorAction Stop
-                        for ($w = 0; $w -lt 30; $w++) {
-                            if (-not (Get-Process -Id $pidInt -ErrorAction SilentlyContinue)) { break }
-                            Start-Sleep -Milliseconds 100
-                        }
-                        if (Get-Process -Id $pidInt -ErrorAction SilentlyContinue) {
-                            throw "Процесс ag_dns.exe (PID $pidInt) не завершился вовремя."
-                        }
-                    }
-                    'service' {
-                        $svcs = if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
-                            Get-CimInstance Win32_Service -Filter ("Name = '" + $item.Id.Replace("'", "''") + "'") -ErrorAction Stop
-                        } else {
-                            Get-WmiObject Win32_Service -Filter ("Name = '" + $item.Id.Replace("'", "''") + "'") -ErrorAction Stop
-                        }
-                        $currentSvc = @($svcs) | Select-Object -First 1
-                        if (!$currentSvc -or -not (Test-KnownHelperPath ([string]$currentSvc.PathName))) {
-                            throw 'Параметры службы изменились после проверки.'
-                        }
-                        $currentSvc | Export-Clixml -LiteralPath (Join-Path $backupDir ("service-{0}.clixml" -f $counter)) -Depth 4 -ErrorAction Stop
-                        if ([string]$currentSvc.State -eq 'Running') {
-                            Stop-Service -Name $item.Id -Force -ErrorAction SilentlyContinue
-                            Start-Sleep -Milliseconds 500
-                        }
-                        $scOut = & sc.exe delete $item.Id 2>&1
-                        if ($LASTEXITCODE -ne 0) {
-                            throw ("Не удалось удалить службу: " + ($scOut | Out-String).Trim())
-                        }
-                    }
-                    'task' {
-                        $parts = $item.Id.Split('|', 2)
-                        $tPath = if ($parts.Count -eq 2 -and -not [string]::IsNullOrWhiteSpace($parts[0])) { $parts[0] } else { '\' }
-                        $tName = if ($parts.Count -eq 2) { $parts[1] } else { $item.Id }
-                        $current = Get-ScheduledTask -TaskName $tName -TaskPath $tPath -ErrorAction Stop
-                        $validExec = $false
-                        foreach ($act in @($current.Actions)) {
-                            if ($act -and $act.Execute -and (Test-KnownHelperPath ([string]$act.Execute))) { $validExec = $true; break }
-                        }
-                        if (-not $validExec) { throw 'Действие задания изменилось после проверки.' }
-                        $xml = Export-ScheduledTask -TaskName $tName -TaskPath $tPath -ErrorAction Stop
-                        if ($xml -cne $item.Snapshot) { throw 'Задание изменилось после проверки.' }
-                        [IO.File]::WriteAllText((Join-Path $backupDir ("task-{0}.xml" -f $counter)), $xml, (New-Object Text.UTF8Encoding($true)))
-                        Unregister-ScheduledTask -TaskName $tName -TaskPath $tPath -Confirm:$false -ErrorAction Stop
-                    }
-                    'nrpt' {
-                        $current = Get-DnsClientNrptRule -Name $item.Id -ErrorAction Stop
-                        if ((Rule-Snapshot $current) -cne $item.Snapshot) { throw 'DNS-правило изменилось после проверки.' }
-                        $current | Export-Clixml -LiteralPath (Join-Path $backupDir ("nrpt-{0}.clixml" -f $counter)) -Depth 8 -ErrorAction Stop
-                        Remove-DnsClientNrptRule -Name $item.Id -Force -ErrorAction Stop
-                        $flushDns = $true
-                    }
-                    'env' {
-                        $current = [Environment]::GetEnvironmentVariable($item.Id, 'User')
-                        if ($current -cne $item.Snapshot) { throw 'Значение переменной изменилось после проверки.' }
-                        @{ Scope = 'User'; Name = $item.Id; Value = $current } | Export-Clixml -LiteralPath (Join-Path $backupDir ("env-{0}.clixml" -f $counter)) -ErrorAction Stop
-                        [Environment]::SetEnvironmentVariable($item.Id, $null, 'User')
-                    }
-                    'env-machine' {
-                        $current = [Environment]::GetEnvironmentVariable($item.Id, 'Machine')
-                        if ($current -cne $item.Snapshot) { throw 'Значение переменной изменилось после проверки.' }
-                        @{ Scope = 'Machine'; Name = $item.Id; Value = $current } | Export-Clixml -LiteralPath (Join-Path $backupDir ("env-machine-{0}.clixml" -f $counter)) -ErrorAction Stop
-                        [Environment]::SetEnvironmentVariable($item.Id, $null, 'Machine')
-                    }
-                    'hosts' {
-                        if ((Get-FileSha256 $hosts) -cne $item.Snapshot) { throw 'Файл hosts изменился после проверки.' }
-                        Copy-Item -LiteralPath $hosts -Destination (Join-Path $backupDir 'hosts.original') -ErrorAction Stop
-                        $bytes = [IO.File]::ReadAllBytes($hosts)
-                        $encoding = [Text.Encoding]::GetEncoding(28591)
-                        $text = $encoding.GetString($bytes)
-                        if ([regex]::Matches($text, $blockPattern).Count -ne 1) { throw 'Содержимое блока hosts изменилось.' }
-                        $edited = (New-Object regex($blockPattern)).Replace($text, '', 1)
-                        $temp = Join-Path (Split-Path -Parent $hosts) ('.antigravity-hosts-' + [guid]::NewGuid().ToString('N') + '.tmp')
-                        try {
-                            [IO.File]::WriteAllBytes($temp, $encoding.GetBytes($edited))
-                            if ((Get-FileSha256 $hosts) -cne $item.Snapshot) { throw 'Файл hosts изменился во время подготовки.' }
-                            [IO.File]::Replace($temp, $hosts, [NullString]::Value)
-                        } finally {
-                            if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
-                        }
-                        $flushDns = $true
-                    }
-                    'dir' {
-                        if (Test-IsReparsePoint $item.Id) { throw 'Папка является ссылкой; удаление отменено.' }
-                        $dirNorm = Normalize-FullPath $item.Id
-                        $prefix = $dirNorm + '\'
-                        $hasExeInDir = Test-Path -LiteralPath (Join-Path $dirNorm 'ag_dns.exe') -PathType Leaf
-                        $locking = @(Get-Win32Processes "Name = 'ag_dns.exe'" | Where-Object {
-                            if ($_.ExecutablePath) {
-                                $ep = Normalize-FullPath ([string]$_.ExecutablePath)
-                                return $ep.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
+                $backupDir = Join-Path $env:LOCALAPPDATA ('Antigravity-RU-Patcher\conflicts-backup\' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N'))
+                New-Item -Path $backupDir -ItemType Directory -Force | Out-Null
+
+                $removed = New-Object System.Collections.ArrayList
+                $errors = New-Object System.Collections.ArrayList
+                $flushDns = $false
+                $counter = 0
+
+                foreach ($item in $selected) {
+                    $counter++
+                    try {
+                        switch ($item.Kind) {
+                            'process' {
+                                $pidInt = [int]$item.Id
+                                $live = @(Get-Win32Processes "ProcessId = $pidInt") | Select-Object -First 1
+                                if (-not $live) { break }
+                                $liveExe = Normalize-FullPath ([string]$live.ExecutablePath)
+                                if ([string]::IsNullOrWhiteSpace($liveExe) -or -not ($liveExe.Equals($item.Snapshot, [StringComparison]::OrdinalIgnoreCase)) -or -not (Test-KnownHelperPath $liveExe)) {
+                                    throw 'Путь процесса изменился или не принадлежит известному моду Antigravity.'
+                                }
+                                @{ ProcessId = $pidInt; ExecutablePath = $liveExe; CommandLine = [string]$live.CommandLine } | Export-Clixml -LiteralPath (Join-Path $backupDir ("process-{0}.clixml" -f $counter)) -ErrorAction Stop
+                                Stop-Process -Id $pidInt -Force -ErrorAction Stop
+                                for ($w = 0; $w -lt 30; $w++) {
+                                    if (-not (Get-Process -Id $pidInt -ErrorAction SilentlyContinue)) { break }
+                                    Start-Sleep -Milliseconds 100
+                                }
+                                if (Get-Process -Id $pidInt -ErrorAction SilentlyContinue) {
+                                    throw "Процесс ag_dns.exe (PID $pidInt) не завершился вовремя."
+                                }
                             }
-                            return $hasExeInDir
-                        })
-                        if ($locking.Count -gt 0) {
-                            throw 'Процесс ag_dns.exe всё ещё запущен из этой папки. Отметьте процесс для остановки и повторите.'
+                            'service' {
+                                $svcs = if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
+                                    Get-CimInstance Win32_Service -Filter ("Name = '" + $item.Id.Replace("'", "''") + "'") -ErrorAction Stop
+                                } else {
+                                    Get-WmiObject Win32_Service -Filter ("Name = '" + $item.Id.Replace("'", "''") + "'") -ErrorAction Stop
+                                }
+                                $currentSvc = @($svcs) | Select-Object -First 1
+                                if (!$currentSvc -or -not (Test-KnownHelperPath ([string]$currentSvc.PathName))) {
+                                    throw 'Параметры службы изменились после проверки.'
+                                }
+                                $currentSvc | Export-Clixml -LiteralPath (Join-Path $backupDir ("service-{0}.clixml" -f $counter)) -Depth 4 -ErrorAction Stop
+                                if ([string]$currentSvc.State -eq 'Running') {
+                                    Stop-Service -Name $item.Id -Force -ErrorAction SilentlyContinue
+                                    Start-Sleep -Milliseconds 500
+                                }
+                                $scOut = & sc.exe delete $item.Id 2>&1
+                                if ($LASTEXITCODE -ne 0) {
+                                    throw ("Не удалось удалить службу: " + ($scOut | Out-String).Trim())
+                                }
+                            }
+                            'task' {
+                                $parts = $item.Id.Split('|', 2)
+                                $tPath = if ($parts.Count -eq 2 -and -not [string]::IsNullOrWhiteSpace($parts[0])) { $parts[0] } else { '\' }
+                                $tName = if ($parts.Count -eq 2) { $parts[1] } else { $item.Id }
+                                $current = Get-ScheduledTask -TaskName $tName -TaskPath $tPath -ErrorAction Stop
+                                $validExec = $false
+                                foreach ($act in @($current.Actions)) {
+                                    if ($act -and $act.Execute -and (Test-KnownHelperPath ([string]$act.Execute))) { $validExec = $true; break }
+                                }
+                                if (-not $validExec) { throw 'Действие задания изменилось после проверки.' }
+                                $xml = Export-ScheduledTask -TaskName $tName -TaskPath $tPath -ErrorAction Stop
+                                if ($xml -cne $item.Snapshot) { throw 'Задание изменилось после проверки.' }
+                                [IO.File]::WriteAllText((Join-Path $backupDir ("task-{0}.xml" -f $counter)), $xml, (New-Object Text.UTF8Encoding($true)))
+                                Unregister-ScheduledTask -TaskName $tName -TaskPath $tPath -Confirm:$false -ErrorAction Stop
+                            }
+                            'nrpt' {
+                                $current = Get-DnsClientNrptRule -Name $item.Id -ErrorAction Stop
+                                if ((Rule-Snapshot $current) -cne $item.Snapshot) { throw 'DNS-правило изменилось после проверки.' }
+                                $current | Export-Clixml -LiteralPath (Join-Path $backupDir ("nrpt-{0}.clixml" -f $counter)) -Depth 8 -ErrorAction Stop
+                                Remove-DnsClientNrptRule -Name $item.Id -Force -ErrorAction Stop
+                                $flushDns = $true
+                            }
+                            'env' {
+                                $current = [Environment]::GetEnvironmentVariable($item.Id, 'User')
+                                if ($current -cne $item.Snapshot) { throw 'Значение переменной изменилось после проверки.' }
+                                @{ Scope = 'User'; Name = $item.Id; Value = $current } | Export-Clixml -LiteralPath (Join-Path $backupDir ("env-{0}.clixml" -f $counter)) -ErrorAction Stop
+                                [Environment]::SetEnvironmentVariable($item.Id, $null, 'User')
+                            }
+                            'env-machine' {
+                                $current = [Environment]::GetEnvironmentVariable($item.Id, 'Machine')
+                                if ($current -cne $item.Snapshot) { throw 'Значение переменной изменилось после проверки.' }
+                                @{ Scope = 'Machine'; Name = $item.Id; Value = $current } | Export-Clixml -LiteralPath (Join-Path $backupDir ("env-machine-{0}.clixml" -f $counter)) -ErrorAction Stop
+                                [Environment]::SetEnvironmentVariable($item.Id, $null, 'Machine')
+                            }
+                            'hosts' {
+                                if ((Get-FileSha256 $hosts) -cne $item.Snapshot) { throw 'Файл hosts изменился после проверки.' }
+                                Copy-Item -LiteralPath $hosts -Destination (Join-Path $backupDir 'hosts.original') -ErrorAction Stop
+                                $bytes = [IO.File]::ReadAllBytes($hosts)
+                                $encoding = [Text.Encoding]::GetEncoding(28591)
+                                $text = $encoding.GetString($bytes)
+                                if ([regex]::Matches($text, $blockPattern).Count -ne 1) { throw 'Содержимое блока hosts изменилось.' }
+                                $edited = (New-Object regex($blockPattern)).Replace($text, '', 1)
+                                $temp = Join-Path (Split-Path -Parent $hosts) ('.antigravity-hosts-' + [guid]::NewGuid().ToString('N') + '.tmp')
+                                try {
+                                    [IO.File]::WriteAllBytes($temp, $encoding.GetBytes($edited))
+                                    if ((Get-FileSha256 $hosts) -cne $item.Snapshot) { throw 'Файл hosts изменился во время подготовки.' }
+                                    [IO.File]::Replace($temp, $hosts, [NullString]::Value)
+                                } finally {
+                                    if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+                                }
+                                $flushDns = $true
+                            }
+                            'dir' {
+                                if (Test-IsReparsePoint $item.Id) { throw 'Папка является ссылкой; удаление отменено.' }
+                                $dirNorm = Normalize-FullPath $item.Id
+                                $prefix = $dirNorm + '\'
+                                $hasExeInDir = Test-Path -LiteralPath (Join-Path $dirNorm 'ag_dns.exe') -PathType Leaf
+                                $locking = @(Get-Win32Processes "Name = 'ag_dns.exe'" | Where-Object {
+                                    if ($_.ExecutablePath) {
+                                        $ep = Normalize-FullPath ([string]$_.ExecutablePath)
+                                        return $ep.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
+                                    }
+                                    return $hasExeInDir
+                                })
+                                if ($locking.Count -gt 0) {
+                                    throw 'Процесс ag_dns.exe всё ещё запущен из этой папки. Отметьте процесс для остановки и повторите.'
+                                }
+                                if ((Get-DirSnapshot $item.Id) -cne $item.Snapshot) { throw 'Содержимое папки изменилось после проверки.' }
+                                $leaf = Split-Path -Leaf $item.Id
+                                $dirBackup = Join-Path $backupDir ("dir-{0}-{1}" -f $counter, $leaf)
+                                Copy-Item -LiteralPath $item.Id -Destination $dirBackup -Recurse -Force -ErrorAction Stop
+                                Remove-Item -LiteralPath $item.Id -Recurse -Force -ErrorAction Stop
+                            }
+                            'file' {
+                                $runningHelper = @(Get-Win32Processes "Name = 'ag_dns.exe'" | Where-Object {
+                                    $_.ExecutablePath -and ((Normalize-FullPath ([string]$_.ExecutablePath)) -ieq $item.Id)
+                                })
+                                if ($runningHelper.Count -gt 0) {
+                                    throw 'Процесс ag_dns.exe сейчас запущен. Сначала остановите процесс.'
+                                }
+                                if ((Get-FileSha256 $item.Id) -cne $item.Snapshot) { throw 'Файл изменился после проверки.' }
+                                Copy-Item -LiteralPath $item.Id -Destination (Join-Path $backupDir 'ag_dns.exe.backup') -ErrorAction Stop
+                                Remove-Item -LiteralPath $item.Id -Force -ErrorAction Stop
+                            }
                         }
-                        if ((Get-DirSnapshot $item.Id) -cne $item.Snapshot) { throw 'Содержимое папки изменилось после проверки.' }
-                        $leaf = Split-Path -Leaf $item.Id
-                        $dirBackup = Join-Path $backupDir ("dir-{0}-{1}" -f $counter, $leaf)
-                        Copy-Item -LiteralPath $item.Id -Destination $dirBackup -Recurse -Force -ErrorAction Stop
-                        Remove-Item -LiteralPath $item.Id -Recurse -Force -ErrorAction Stop
-                    }
-                    'file' {
-                        $runningHelper = @(Get-Win32Processes "Name = 'ag_dns.exe'" | Where-Object {
-                            $_.ExecutablePath -and ((Normalize-FullPath ([string]$_.ExecutablePath)) -ieq $item.Id)
-                        })
-                        if ($runningHelper.Count -gt 0) {
-                            throw 'Процесс ag_dns.exe сейчас запущен. Сначала остановите процесс.'
-                        }
-                        if ((Get-FileSha256 $item.Id) -cne $item.Snapshot) { throw 'Файл изменился после проверки.' }
-                        Copy-Item -LiteralPath $item.Id -Destination (Join-Path $backupDir 'ag_dns.exe.backup') -ErrorAction Stop
-                        Remove-Item -LiteralPath $item.Id -Force -ErrorAction Stop
+                        [void]$removed.Add($item.Label)
+                    } catch {
+                        [void]$errors.Add(($item.Label + ': ' + $_.Exception.Message))
                     }
                 }
-                [void]$removed.Add($item.Label)
-            } catch {
-                [void]$errors.Add(($item.Label + ': ' + $_.Exception.Message))
+
+                if ($flushDns) {
+                    try {
+                        if (Get-Command Clear-DnsClientCache -ErrorAction SilentlyContinue) { Clear-DnsClientCache -ErrorAction SilentlyContinue }
+                        else { & ipconfig /flushdns | Out-Null }
+                    } catch {}
+                }
+
+                $readmeRestore = @(
+                    'Резервные копии удалённых компонентов Antigravity',
+                    ('Дата: ' + (Get-Date).ToString('o')),
+                    '',
+                    'Файлы в этой папке:',
+                    '- hosts.original -> исходная копия %SystemRoot%\System32\drivers\etc\hosts',
+                    '- process-*.clixml -> сведения об остановленном процессе ag_dns.exe',
+                    '- service-*.clixml -> сведения об удалённой службе Windows',
+                    '- task-*.xml -> экспорт заданий планировщика (Register-ScheduledTask)',
+                    '- nrpt-*.clixml -> параметры правил DNS NRPT (Import-Clixml)',
+                    '- env-*.clixml -> значения переменных среды AG_LS_PROXY',
+                    '- dir-* -> полные копии удалённых папок модов (AntigravityBypassRussia / AGUnlocker / AntigravityBypass / agy-unlock)'
+                ) -join "`r`n"
+                [IO.File]::WriteAllText((Join-Path $backupDir 'README-RESTORE.txt'), $readmeRestore, (New-Object Text.UTF8Encoding($true)))
+                @{ Removed = @($removed); Errors = @($errors); Created = (Get-Date).ToString('o') } | Export-Clixml -LiteralPath (Join-Path $backupDir 'result.clixml') -Depth 5
+
+                $resultMsg = "Удалено: $($removed.Count). Ошибок: $($errors.Count).`r`nРезервные копии сохранены в: $backupDir"
+                if ($errors.Count) { $resultMsg += "`r`n" + ($errors -join "`r`n") }
+                Show-ConflictsModal 'Результат' $resultMsg ($errors.Count -gt 0) $null $true
+            } finally {
+                $ApplyBtn.IsEnabled = $true
+                $SelectAllBtn.IsEnabled = ($items.Count -gt 0)
             }
-        }
+        }.GetNewClosure()
 
-        if ($flushDns) {
-            try {
-                if (Get-Command Clear-DnsClientCache -ErrorAction SilentlyContinue) { Clear-DnsClientCache -ErrorAction SilentlyContinue }
-                else { & ipconfig /flushdns | Out-Null }
-            } catch {}
-        }
-
-        $readmeRestore = @(
-            'Резервные копии удалённых компонентов Antigravity',
-            ('Дата: ' + (Get-Date).ToString('o')),
-            '',
-            'Файлы в этой папке:',
-            '- hosts.original -> исходная копия %SystemRoot%\System32\drivers\etc\hosts',
-            '- process-*.clixml -> сведения об остановленном процессе ag_dns.exe',
-            '- service-*.clixml -> сведения об удалённой службе Windows',
-            '- task-*.xml -> экспорт заданий планировщика (Register-ScheduledTask)',
-            '- nrpt-*.clixml -> параметры правил DNS NRPT (Import-Clixml)',
-            '- env-*.clixml -> значения переменных среды AG_LS_PROXY',
-            '- dir-* -> полные копии удалённых папок модов (AntigravityBypassRussia / AGUnlocker / AntigravityBypass / agy-unlock)'
-        ) -join "`r`n"
-        [IO.File]::WriteAllText((Join-Path $backupDir 'README-RESTORE.txt'), $readmeRestore, (New-Object Text.UTF8Encoding($true)))
-        @{ Removed = @($removed); Errors = @($errors); Created = (Get-Date).ToString('o') } | Export-Clixml -LiteralPath (Join-Path $backupDir 'result.clixml') -Depth 5
-
-        $resultMsg = "Удалено: $($removed.Count). Ошибок: $($errors.Count).`r`nРезервные копии сохранены в: $backupDir"
-        if ($errors.Count) { $resultMsg += "`r`n`r`n" + ($errors -join "`r`n") }
-        [void][System.Windows.Forms.MessageBox]::Show($form, $resultMsg, 'Результат', 'OK', 'Information')
-        $form.Close()
+        Show-ConflictsModal 'Подтверждение удаления' $message $true $doRemove $false
     } catch {
-        [void][System.Windows.Forms.MessageBox]::Show($form, $_.Exception.Message, 'Изменения не выполнены', 'OK', 'Warning')
-    } finally {
-        $form.UseWaitCursor = $false
-        $apply.Enabled = $true
-        $selectAllBtn.Enabled = ($items.Count -gt 0)
+        Show-ConflictsModal 'Изменения не выполнены' $_.Exception.Message $true $null $false
     }
 })
 
-[void]$form.ShowDialog()
+[void]$win.ShowDialog()
