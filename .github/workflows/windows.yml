@@ -80,7 +80,7 @@ jobs:
           $manifest = Get-Content release-manifest.json -Raw -Encoding UTF8 | ConvertFrom-Json
           $runtimeDir = Join-Path $env:RUNNER_TEMP 'node-runtimes'
           New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
-          foreach ($arch in @('x64', 'arm64')) {
+          foreach ($arch in @('x64')) {
             $path = Join-Path $runtimeDir "node-win-$arch.exe"
             Invoke-WebRequest "https://nodejs.org/dist/v24.21.0/win-$arch/node.exe" -OutFile $path
             $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -88,20 +88,17 @@ jobs:
             if ($actual -ne $expected) { throw "Node $arch SHA-256 mismatch: $actual" }
           }
           "NODE_WIN_X64_EXE=$runtimeDir\node-win-x64.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "NODE_WIN_ARM64_EXE=$runtimeDir\node-win-arm64.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Build and inspect four Windows archives
+      - name: Build and inspect two Windows archives
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          python build_release.py --arch all
+          python build_release.py --arch x64
           if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }
           $manifest = Get-Content release-manifest.json -Raw -Encoding UTF8 | ConvertFrom-Json
           $version = $manifest.version
           $expected = @(
             "Antigravity-Patch-$version-Windows-x64.zip",
-            "Antigravity-Patch-$version-Windows-arm64.zip",
-            "Antigravity-Patch-RU-$version-Windows-x64.zip",
-            "Antigravity-Patch-RU-$version-Windows-arm64.zip"
+            "Antigravity-Patch-RU-$version-Windows-x64.zip"
           ) | Sort-Object
           $zips = @(Get-ChildItem 'dist/releases' -File | Sort-Object Name)
           if (($zips.Name -join ',') -ne ($expected -join ',')) {

@@ -8,7 +8,7 @@ const {patchVisibleLiterals} = require('./native.cjs');
 
 const marker = '/* ANTIGRAVITY-LOCAL-RU */';
 const {localizationVersion} = require('./supported.json');
-const nativeFiles = /^dist\/(?:main|tray|ipcHandlers|loadingOverlay|provisionSplash|customWindowControls|deviceChooser|cablev2|webauthn|webviewPopupSecurity|permissionGuide|ideInstall\/wizardHtml|computer\/desktopTrayController|remote\/(?:disconnectedPage|sshErrorText|sshPrompts|sshPromptPreload))\.js$/;
+const nativeFiles = /^dist\/(?:main|tray|ipcHandlers|loadingOverlay|provisionSplash|customWindowControls|deviceChooser|cablev2|webauthn|webviewPopupSecurity|permissionGuide|ideInstall\/wizardHtml|computer\/desktopTrayController|computerActuator\/scriptMediator|remote\/(?:disconnectedPage|sshErrorText|sshPrompts|sshPromptPreload))\.js$/;
 const readJson = name => JSON.parse(fs.readFileSync(path.join(__dirname, name), 'utf8'));
 
 function replaceAnchor(source, needle, replacement, expected = 1) {
@@ -93,7 +93,11 @@ function build(bytes) {
         {id:'modelRetryAttempt237', pattern:'^Model unavailable, retrying \\(attempt (\\d+)/(\\d+)\\)$', flags:'i', template:'Модель недоступна, повторная попытка (попытка {1} из {2})'},
         {id:'xHoursFixed237', pattern:'^(\\d+) hours?$', flags:'i', templates:{one:'{1} час', few:'{1} часа', many:'{1} часов', other:'{1} часов'}},
         {id:'xDaysFixed237', pattern:'^(\\d+) days?$', flags:'i', templates:{one:'{1} день', few:'{1} дня', many:'{1} дней', other:'{1} дней'}},
-        {id:'xWeeksFixed237', pattern:'^(\\d+) weeks?$', flags:'i', templates:{one:'{1} неделя', few:'{1} недели', many:'{1} недель', other:'{1} недель'}}
+        {id:'xWeeksFixed237', pattern:'^(\\d+) weeks?$', flags:'i', templates:{one:'{1} неделя', few:'{1} недели', many:'{1} недель', other:'{1} недель'}},
+        {id:'outOfQuotaResets240', pattern:'^Out of quota\\s*[·•]\\s*resets in (.+)$', flags:'i', template:'Квота исчерпана · сброс через {1}', replace:{1:'compactDuration'}},
+        {id:'remainingCount240', pattern:'^(\\d+) left$', flags:'i', template:'Осталось: {1}'},
+        {id:'imagePreviewNumber240', pattern:'^Open image preview (\\d+) of (\\d+)$', flags:'i', template:'Открыть просмотр изображения {1} из {2}'},
+        {id:'videoPreviewNumber240', pattern:'^Open video preview (\\d+) of (\\d+)$', flags:'i', template:'Открыть просмотр видео {1} из {2}'}
     );
 
     let engine = fs.readFileSync(path.join(__dirname,'upstream/engine.jsfrag'), 'utf8');
@@ -117,19 +121,36 @@ const agEffortLabels = {
 };
 const agEffortContexts = [
     '[data-testid="model-selector-trigger"]',
+    '[data-testid="model-selector-row-label-text"]',
     '[data-testid="model-selector-orchestrator-model"]',
     '[data-testid="orchestrator-picker-row"]',
     '[data-testid="orchestrator-picker-effort"]',
     '[data-testid="model-selector-effort-option"]',
     '[id^="orchestrator-picker-value-"]',
+    '[aria-label^="Select model, current:"]',
+    '[aria-label^="Model:"]',
 ].join(',');
+const agEffortControlSelector = 'button,[role="button"],[role="option"],[role="menuitem"],[role="menuitemradio"],[role="combobox"],[aria-haspopup],[tabindex="0"]';
+const agModelControlNames = /\\b(?:Gemini|Claude|GPT|Grok|DeepSeek|Llama|Qwen|Orchestrator)\\b/i;
+const agEffortLabelPattern = /(^|[\\s(])(extra(?:[ -]+high)?|xhigh|maximum|max|minimal|medium|high|low)(?:[ \\t]+thinking)?(?=\\)?(?:[ \\t]*(?:·|,|$)))/i;
 
 function agContextualModelLabel(value, element) {
     const badge = agModelBadgeLabel(value, element);
     if (badge) return badge;
-    if (typeof value !== 'string' || !element?.closest(agEffortContexts)) return null;
+    if (typeof value !== 'string') return null;
     const original = value.trim();
-    if (agLookup(original) && !/^(?:Select model, current:|Model:)\\s*/i.test(original) &&
+    const customModelName = Boolean(element?.closest('[data-testid="model-selector-custom-item"]'));
+    const knownContext = customModelName ? null : element?.closest(agEffortContexts);
+    const control = customModelName ? null : element?.closest(agEffortControlSelector);
+    const controlText = String(control?.innerText || control?.textContent || '').replace(/\\s+/g, ' ').trim();
+    const modelSelector = element?.closest('[data-testid^="model-selector-"]:not([data-testid="model-selector-custom-item"])');
+    const selectorText = String(modelSelector?.innerText || modelSelector?.textContent || '').replace(/\\s+/g, ' ').trim();
+    const isModelContext = Boolean(knownContext) || Boolean(control && agModelControlNames.test(controlText) &&
+        (agEffortLabelPattern.test(original) || agEffortLabelPattern.test(controlText)));
+    const modelSelectorContext = Boolean(modelSelector && agModelControlNames.test(selectorText) &&
+        (agEffortLabelPattern.test(original) || agEffortLabelPattern.test(selectorText)));
+    if (!isModelContext && !modelSelectorContext) return null;
+    if (agLookup(original) && !agEffortLabelPattern.test(original) && !/^(?:Select model, current:|Model:)\\s*/i.test(original) &&
         !/^Orchestrator$/i.test(original)) return null;
     const localized = original.replace(
         /(^|[\\s(])(extra(?:[ -]+high)?|xhigh|maximum|max|minimal|medium|high|low)(?:[ \\t]+thinking)?(?=\\)?(?:[ \\t]*(?:·|,|$)))/gi,
@@ -213,10 +234,21 @@ function localMenuLabelMatches(label, original) {
             source = replaceAnchor(source, 'label: `Open ${electron_1.app.getName()}`', 'label: `Открыть ${electron_1.app.getName()}`');
         }
         if (moduleName === 'tray') {
-            const index = source.indexOf('            countItem.label =');
-            const end = source.indexOf('            tray.setContextMenu(contextMenu);', index);
-            if (index < 0 || end < 0) throw new Error('Native tray count anchor changed');
-            source = source.slice(0,index) + `            const forms = {one:'активный агент',few:'активных агента',many:'активных агентов',other:'активных агентов'};\n            countItem.label = count ? count + ' ' + forms[new Intl.PluralRules('ru').select(count)] : 'Нет активных агентов';\n` + source.slice(end);
+            const helperStart = source.indexOf('function formatRunningAgentsLabel(count) {');
+            const helperEnd = source.indexOf('\n/**\n * Creates a system tray icon', helperStart);
+            if (helperStart < 0 || helperEnd < 0 || source.indexOf('function formatRunningAgentsLabel(count) {', helperStart + 1) >= 0) {
+                throw new Error('Native tray label helper changed');
+            }
+            const helper = source.slice(helperStart, helperEnd).trimEnd();
+            if (!helper.endsWith('\n}')) throw new Error('Native tray label helper boundary changed');
+            const russianHelper = [
+                'function formatRunningAgentsLabel(count) {',
+                "    if (count <= 0) return 'Нет активных агентов';",
+                "    const forms = {one:'активный агент',few:'активных агента',many:'активных агентов',other:'активных агентов'};",
+                "    return `${count} ${forms[new Intl.PluralRules('ru').select(count)]}`;",
+                '}',
+            ].join('\n');
+            source = source.slice(0, helperStart) + russianHelper + source.slice(helperEnd);
         }
         if (moduleName === 'ipcHandlers') {
             const labels = Object.fromEntries([...dictionary].filter(([key]) => /^[A-Z]/.test(key) && key.length <= 95));

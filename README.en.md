@@ -25,25 +25,24 @@
 
 [Русский](README.md) · [English](README.en.md) · [Беларуская](README.be.md) · [简体中文](README.zh-CN.md) · [فارسی](README.fa.md) · [العربية](README.ar.md) · [Español](README.es.md) · [한국어](README.ko.md) · [မြန်မာ](README.my.md) · [پښتو](README.ps.md)
 
-This kit targets **Antigravity App 2.38.0** on **Windows 10 and 11 (x64 and ARM64)**. Install the regional patch alone (`Patch`) or with the Russian interface translation (`Patch-RU`). The installer features a refractive **iOS 27 Liquid Glass** UI over an OLED planet backdrop, automatically detects the Antigravity path (or lets you pick it manually), and supports repeat installs, variant switching (`Patch` ↔ `Patch-RU`), and rollback. ARM64 verification is limited: operation on a physical ARM64 device has not been tested.
+This kit targets **Antigravity App 2.40.0** on **Windows 10 and 11 (x64)**. Install the regional patch alone (`Patch`) or with the Russian interface translation (`Patch-RU`). The installer features a refractive **iOS 27 Liquid Glass** UI over an OLED planet backdrop, automatically detects the Antigravity path (or lets you pick it manually), and supports repeat installs, variant switching (`Patch` ↔ `Patch-RU`), and rollback. Only Windows x64 Antigravity builds are included.
 
 > **For users in unsupported countries:** a working VPN is usually required. Google's official Antigravity list does not include Russia, Belarus, mainland China, Iran, Syria, Afghanistan, North Korea, Myanmar, or Cuba. Google checks both account country and location. Successful account operation and model responses depend on Google's checks. [Google's list](https://antigravity.google/docs/faq).
 
 ## Sponsor
 
-🌐 VPN for Gemini, NotebookLM and Antigravity. The service offers allowlists, multiple servers, and support for changing the Epic Games Store region. Its operation with Antigravity and the services listed above has been verified and is guaranteed to work.
+🌐 VPN for Gemini, NotebookLM and Antigravity. According to the sponsor, the service offers allowlists and many servers; compatibility with Antigravity has not been independently checked.
 
 - [Open the Telegram bot](https://t.me/Geodema_bot?start=p_aa8d022b)
 - [Open the VPN website](https://magnit.help/paa8d022b)
 
 ## Which file to download
 
-Four archives are planned for version 2.38.0 in **Assets**. Check your computer architecture under Settings → System → About → System type:
+Two archives are included for version 2.40.0 in **Assets**. Check your computer architecture under Settings → System → About → System type:
 
 | System | Regional patch only | Patch and Russian language |
 | --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `Antigravity-Patch-2.38.0-Windows-x64.zip` | `Antigravity-Patch-RU-2.38.0-Windows-x64.zip` |
-| Windows 11 / 10 (ARM64) | `Antigravity-Patch-2.38.0-Windows-arm64.zip` | `Antigravity-Patch-RU-2.38.0-Windows-arm64.zip` |
+| Windows 11 / 10 (x86-64 / AMD64) | `Antigravity-Patch-2.40.0-Windows-x64.zip` | `Antigravity-Patch-RU-2.40.0-Windows-x64.zip` |
 
 No additional dependencies are required—everything needed is bundled in the archive.
 
@@ -64,10 +63,8 @@ Close Antigravity, launch **УСТАНОВИТЬ.vbs** again from the extracted 
 
 ## Compatibility and verification
 
-- Targets Antigravity App **2.38.0** on **Windows 10 and 11 (x64 and ARM64)**. Other versions may require updates; the installer verifies versions and SHA-256 hashes and refuses unknown files.
 - **Windows x64:** verified on an isolated copy (auto-detection, Liquid Glass UI, install, repeat install, variant switch, rollback, and read-only rejection).
-- **ARM64:** all four ZIP archives build and package cleanly, and the binary `language_server.exe` patch and `app.asar` translation were verified offline on an x64 host; **it has not been tested on physical ARM64 hardware**.
-- Model names (`Claude`, `Opus`, `Sonnet`, `Gemini`) remain in English, and the Russian UI uses **«Оркестратор»**. Third-party sites, plugins, and server messages may stay untranslated.
+- Model names (`Claude`, `Opus`, `Sonnet`, `Gemini`) stay in their original form; reasoning levels in the picker and selected-model label are translated as **«Высокий»** and **«Экстра»**. The Russian term for Orchestrator is **«Оркестратор»**. Third-party sites, plugins, and server messages may stay untranslated.
 - Account access and model responses depend on Google checks and are **not guaranteed**.
 
 ## Traces of older patches
@@ -76,7 +73,7 @@ The installer (`installer/Conflicts.ps1`, accessible via the **«Старые м
 
 ## How it works
 
-In version 2.38.0, the regional patch replaces **28 occurrences** of `ineligible` (not a single byte across the binary) in the local `language_server.exe` with an equal-length string. Some occurrences are related to quotas and plans, so possible side effects are not fully known. The installer verifies the version, original hash, and patched output, keeping the original file for rollback.
+In version 2.40.0, the regional patch replaces **30 occurrences** of `ineligible` (not a single byte across the binary) in the local `language_server.exe` with an equal-length string. Some occurrences are related to quotas and plans, so possible side effects are not fully known. The installer verifies the version, original hash, and patched output, keeping the original file for rollback.
 
 In the translation build (`Patch-RU`), the localizer adds a dictionary and translation engine to the installed application's `app.asar` (including translation of dialogs, quotas, and model group quota tooltips/hints). The original is preserved for restoration. Your project and conversation data are not modified.
 

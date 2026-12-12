@@ -25,7 +25,7 @@
 
 [Русский](README.md) · [English](README.en.md) · [Беларуская](README.be.md) · [简体中文](README.zh-CN.md) · [فارسی](README.fa.md) · [العربية](README.ar.md) · [Español](README.es.md) · [한국어](README.ko.md) · [မြန်မာ](README.my.md) · [پښتو](README.ps.md)
 
-本项目适用于 **Windows 10 和 Windows 11（x64 与 ARM64）** 上的 **Antigravity App 2.38.0**。您可以单独安装地区补丁（`Patch`），也可以同时安装地区补丁与俄语界面翻译（`Patch-RU`）。安装程序采用高清透亮 **iOS 27 Liquid Glass** 界面与经典 OLED 星球背景，启动时会自动检测 Antigravity 安装路径（若未找到则会弹出提示菜单供您手动选择文件夹），支持重复安装、版本切换（`Patch` ↔ `Patch-RU`）和完整回滚。注：ARM64 版本尚未在真实 ARM64 硬件设备上实测。
+本项目适用于 **Windows 10 和 Windows 11（x64）** 上的 **Antigravity App 2.40.0**。您可以单独安装地区补丁（`Patch`），也可以同时安装地区补丁与俄语界面翻译（`Patch-RU`）。安装程序采用高清透亮 **iOS 27 Liquid Glass** 界面与经典 OLED 星球背景，启动时会自动检测 Antigravity 安装路径（若未找到则会弹出提示菜单供您手动选择文件夹），支持重复安装、版本切换（`Patch` ↔ `Patch-RU`）和完整回滚。仅提供 Windows x64 安装包。
 
 > **致未受支持地区的用户：** 通常需要可用的 VPN。Google 官方 Antigravity 支持列表目前不包含中国大陆、俄罗斯、白俄罗斯、伊朗、叙利亚、阿富汗、朝鲜、缅甸和古巴（香港、澳门和台湾在列表中单独列出）。Google 会检查账号归属国家/地区和当前位置，账号及模型响应是否可用取决于 Google 的审核。[Google 支持列表](https://antigravity.google/docs/faq)。
 
@@ -42,8 +42,7 @@
 
 | 系统 | 仅地区补丁 | 补丁与俄语界面 |
 | --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `Antigravity-Patch-2.38.0-Windows-x64.zip` | `Antigravity-Patch-RU-2.38.0-Windows-x64.zip` |
-| Windows 11 / 10 (ARM64) | `Antigravity-Patch-2.38.0-Windows-arm64.zip` | `Antigravity-Patch-RU-2.38.0-Windows-arm64.zip` |
+| Windows 11 / 10 (x86-64 / AMD64) | `Antigravity-Patch-2.40.0-Windows-x64.zip` | `Antigravity-Patch-RU-2.40.0-Windows-x64.zip` |
 
 无需任何额外依赖，所需全部文件均已包含在压缩包内。
 
@@ -64,14 +63,12 @@ Google 并不支持中国大陆、俄罗斯和白俄罗斯等地区。VPN 和补
 
 ## 兼容性与测试情况
 
-- 支持 **Windows 10 和 Windows 11（x64 与 ARM64）** 上的 **Antigravity App 2.38.0**（会校验版本与哈希值，不匹配时安全中止；软件更新后需等待对应新版补丁）。
-- 已在 **Windows 11 / 10 x64** 隔离副本上验证：启动自动路径检测、Liquid Glass 界面、两种版本安装、重复安装、版本切换、回滚与无写入权限拦截。**ARM64** 仅在 x64 环境离线验证了构建与文件补丁，**尚未在物理 ARM64 设备上测试**。
 - 模型名称（`Claude`、`Opus`、`Sonnet`、`Gemini`）保持英文，俄语界面统一使用 **«Оркестратор»**。不保证账号登录或模型访问一定成功。
 - 内置旧补丁检测工具 [`installer/Conflicts.ps1`](installer/Conflicts.ps1)（**«Старые моды…»** 按钮）可识别已知旧版 AG Unlocker / NRPT DNS 规则 / `AG_LS_PROXY` / 标记的 `hosts` 块，仅在您明确确认后带备份移除；不会删除 VPN 或来源不明的系统配置。
 
 ## 工作原理
 
-2.38.0 版本的地区补丁会替换本地 `language_server.exe` 中 **28 处** `ineligible` 为等长字符串（而非整个文件中的单个字节；其中部分与配额和套餐相关，潜在影响尚未完全明确），并在修改前保存备份。`Patch-RU` 会将词典和翻译引擎注入 `app.asar`（涵盖界面、对话框、配额及模型组配额提示），不修改您的项目或对话数据。外部网站、第三方插件和服务端消息可能仍显示英文。
+2.40.0 版本的地区补丁会替换本地 `language_server.exe` 中 **30 处** `ineligible` 为等长字符串（而非整个文件中的单个字节；其中部分与配额和套餐相关，潜在影响尚未完全明确），并在修改前保存备份。`Patch-RU` 会将词典和翻译引擎注入 `app.asar`（涵盖界面、对话框、配额及模型组配额提示），不修改您的项目或对话数据。外部网站、第三方插件和服务端消息可能仍显示英文。
 
 ## 致谢
 

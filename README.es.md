@@ -25,7 +25,7 @@
 
 [Русский](README.md) · [English](README.en.md) · [Беларуская](README.be.md) · [简体中文](README.zh-CN.md) · [فارسی](README.fa.md) · [العربية](README.ar.md) · [Español](README.es.md) · [한국어](README.ko.md) · [မြန်မာ](README.my.md) · [پښتو](README.ps.md)
 
-Este paquete es compatible con **Antigravity App 2.38.0** en **Windows 10 y Windows 11 (x64 y ARM64)**. Puedes instalar solo el parche regional (`Patch`) o junto con la traducción al ruso de la interfaz (`Patch-RU`). El instalador tiene diseño **iOS 27 Liquid Glass** sobre un fondo OLED con planeta, detecta automáticamente la ubicación de Antigravity al iniciar (y muestra un menú para elegir la carpeta manualmente si no se encuentra) y admite reinstalación, cambio de variante (`Patch` ↔ `Patch-RU`) y reversión completa. La variante ARM64 no ha sido probada en un dispositivo ARM64 físico.
+Este paquete es compatible con **Antigravity App 2.40.0** en **Windows 10 y Windows 11 (x64)**. Puedes instalar solo el parche regional (`Patch`) o junto con la traducción al ruso de la interfaz (`Patch-RU`). El instalador tiene diseño **iOS 27 Liquid Glass** sobre un fondo OLED con planeta, detecta automáticamente la ubicación de Antigravity al iniciar (y muestra un menú para elegir la carpeta manualmente si no se encuentra) y admite reinstalación, cambio de variante (`Patch` ↔ `Patch-RU`) y reversión completa.
 
 > **Para usuarios en países no admitidos:** normalmente se necesita una VPN funcional. En la lista oficial de Antigravity no figuran Rusia, Bielorrusia, China continental, Irán, Siria, Afganistán, Corea del Norte, Myanmar ni Cuba. Google verifica el país de la cuenta y la ubicación; el funcionamiento de la cuenta y las respuestas de los modelos dependen de la comprobación de Google. [Lista de Google](https://antigravity.google/docs/faq).
 
@@ -42,8 +42,7 @@ En **Assets** de cada versión hay **cuatro** archivos disponibles para **Window
 
 | Sistema | Solo parche regional | Parche e idioma ruso |
 | --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `Antigravity-Patch-2.38.0-Windows-x64.zip` | `Antigravity-Patch-RU-2.38.0-Windows-x64.zip` |
-| Windows 11 / 10 (ARM64) | `Antigravity-Patch-2.38.0-Windows-arm64.zip` | `Antigravity-Patch-RU-2.38.0-Windows-arm64.zip` |
+| Windows 11 / 10 (x86-64 / AMD64) | `Antigravity-Patch-2.40.0-Windows-x64.zip` | `Antigravity-Patch-RU-2.40.0-Windows-x64.zip` |
 
 No se requieren dependencias adicionales: todo lo necesario está incluido en el archivo ZIP.
 
@@ -64,11 +63,9 @@ Cierra Antigravity, vuelve a abrir **УСТАНОВИТЬ.vbs** desde la carpeta
 
 ## Compatibilidad y verificación
 
-- Compatible con **Antigravity App 2.38.0** en **Windows 10 y Windows 11 (x64 y ARM64)** (comprueba versión y sumas de verificación; tras actualizar Antigravity hará falta una nueva versión del paquete).
-- Verificado en una copia aislada de **Windows 11 / 10 x64**: detección automática, interfaz Liquid Glass, instalación de ambas variantes, reinstalación, cambio de variante, restauración y bloqueo sin permisos de escritura. La compilación **ARM64** se verificó sin conexión en un equipo x64 y **no se ha probado en hardware ARM64 real**.
 - Los nombres de modelos (`Claude`, `Opus`, `Sonnet`, `Gemini`) se mantienen en inglés y se usa **«Оркестратор»**. El acceso a la cuenta y modelos **no está garantizado**.
 - La herramienta integrada [`installer/Conflicts.ps1`](installer/Conflicts.ps1) (botón **«Старые моды…»**) detecta rastros conocidos de antiguos parches (AG Unlocker / reglas DNS NRPT / `AG_LS_PROXY` / bloque marcado de `hosts`), solicita confirmación explícita y crea copias de seguridad antes de eliminar nada; nunca toca VPN ni ajustes sin verificar.
-- El parche en 2.38.0 sustituye **28 apariciones** de `ineligible` en `language_server.exe` por una cadena de igual longitud (no un único byte; algunas afectan a cuotas y planes, con posibles efectos aún no estudiados por completo); `Patch-RU` añade el diccionario y motor de traducción a `app.asar`. Sitios externos, complementos de terceros y mensajes del servidor pueden seguir en inglés.
+- El parche en 2.40.0 sustituye **30 apariciones** de `ineligible` en `language_server.exe` por una cadena de igual longitud (no un único byte; algunas afectan a cuotas y planes, con posibles efectos aún no estudiados por completo); `Patch-RU` añade el diccionario y motor de traducción a `app.asar`. Sitios externos, complementos de terceros y mensajes del servidor pueden seguir en inglés.
 
 ## Créditos
 
