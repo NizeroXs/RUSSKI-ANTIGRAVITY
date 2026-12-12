@@ -50,8 +50,18 @@ function build(bytes) {
     locale.valueMaps.localPermission = {Default:'По умолчанию',Auto:'Авто',Turbo:'Турбо','Request Review':'С подтверждением'};
     locale.valueMaps.localLimitType = {'weekly limit':'недельного лимита','5-hour limit':'5-часового лимита','daily limit':'дневного лимита'};
     locale.valueMaps.localLimitAccusative = {'weekly limit':'недельный лимит','5-hour limit':'5-часовой лимит','daily limit':'дневной лимит'};
+    locale.valueMaps.contextUnit240 = {k:'тыс.',m:'млн',b:'млрд'};
+    locale.valueMaps.englishMonthGenitive240 = {
+        jan:'янв.',january:'января',feb:'февр.',february:'февраля',mar:'мар.',march:'марта',
+        apr:'апр.',april:'апреля',may:'мая',jun:'июн.',june:'июня',jul:'июл.',july:'июля',
+        aug:'авг.',august:'августа',sep:'сент.',sept:'сент.',september:'сентября',oct:'окт.',october:'октября',
+        nov:'нояб.',november:'ноября',dec:'дек.',december:'декабря',
+    };
     locale.valueRules = {
         ...locale.valueRules,
+        contextCount240: [
+            {pattern:'^(\\d+)\\.(\\d+)$', template:'{1},{2}'},
+        ],
         localCompactWindow: [
             {pattern:'^(\\d+)h$', flags:'i', template:'{1}-часовой'},
             {pattern:'^(\\d+)d$', flags:'i', template:'{1}-дневный'},
@@ -96,6 +106,13 @@ function build(bytes) {
         {id:'xWeeksFixed237', pattern:'^(\\d+) weeks?$', flags:'i', templates:{one:'{1} неделя', few:'{1} недели', many:'{1} недель', other:'{1} недель'}},
         {id:'outOfQuotaResets240', pattern:'^Out of quota\\s*[·•]\\s*resets in (.+)$', flags:'i', template:'Квота исчерпана · сброс через {1}', replace:{1:'compactDuration'}},
         {id:'remainingCount240', pattern:'^(\\d+) left$', flags:'i', template:'Осталось: {1}'},
+        {id:'contextUsedPercent240', pattern:'^(\\d+(?:[.,]\\d+)?)%\\s*used$', flags:'i', template:'Использовано {1}%', replace:{1:'contextCount240'}},
+        {id:'contextPercentLeft240', pattern:'^(\\d+(?:[.,]\\d+)?)%\\s*left$', flags:'i', template:'Осталось {1}%', replace:{1:'contextCount240'}},
+        {id:'contextTokens240', pattern:'^(\\d+(?:[.,]\\d+)?)([KMB])\\s+of\\s+(\\d+(?:[.,]\\d+)?)([KMB])\\s+tokens$', flags:'i', template:'Использовано {1} {2} из {3} {4} токенов', replace:{1:'contextCount240',2:'contextUnit240',3:'contextCount240',4:'contextUnit240'}},
+        {id:'updatedDateDayMonth240', pattern:'^Updated\\s+(\\d{1,2})\\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(.*)$', flags:'i', template:'Обновлено {1} {2}{3}', replace:{2:'englishMonthGenitive240'}},
+        {id:'updatedDateMonthDay240', pattern:'^Updated\\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\s+(\\d{1,2})(.*)$', flags:'i', template:'Обновлено {2} {1}{3}', replace:{1:'englishMonthGenitive240'}},
+        {id:'updatedDate240', pattern:'^Updated\\s+(.+)$', flags:'i', template:'Обновлено {1}'},
+        {id:'deleteProjectConversations240', pattern:'^Permanently delete (.+?) including ([\\d,\\u00A0\\u202F ]+) active conversations?\\.?$', flags:'i', pluralGroup:2, templates:{one:'Удалить проект «{1}» навсегда вместе с {2} активным диалогом.',few:'Удалить проект «{1}» навсегда вместе с {2} активными диалогами.',many:'Удалить проект «{1}» навсегда вместе с {2} активными диалогами.',other:'Удалить проект «{1}» навсегда вместе с {2} активными диалогами.'}},
         {id:'imagePreviewNumber240', pattern:'^Open image preview (\\d+) of (\\d+)$', flags:'i', template:'Открыть просмотр изображения {1} из {2}'},
         {id:'videoPreviewNumber240', pattern:'^Open video preview (\\d+) of (\\d+)$', flags:'i', template:'Открыть просмотр видео {1} из {2}'}
     );
@@ -106,12 +123,34 @@ function build(bytes) {
     '[data-testid="user-message-content"]', '[data-testid="agent-response"]',
     '[data-bubble-side="agent"] :is(p,li,blockquote,pre,code,h1,h2,h3,h4,h5,h6,td,th)',
     '[data-print-root]', '.notebook-markdown-cell', '.msg-body',`);
-    engine = replaceAnchor(engine, 'function translateString(value) {', `function agModelBadgeLabel(value, element) {
+    locale.inlineMessages.unshift({
+        id:'geminiApiKeyHelper240',
+        selector:'div:has(>a),p:has(>a),span:has(>a)',
+        source:'Add {1} to use Gemini models at API pricing for chats on this computer.',
+        template:'Добавьте {1}, чтобы использовать модели Gemini в диалогах на этом компьютере по тарифам API.',
+        slots:[{selector:'a',text:'your Google AI Studio key'}],
+    });
+    engine = replaceAnchor(engine, 'function translateString(value) {', `function agContextualFreeCapacityLabel(value, element) {
+    if (typeof value !== 'string') return null;
+    const original = value.trim();
+    if (!/^(?:Free|Free capacity)$/i.test(original)) return null;
+    let node = element?.nodeType === 1 ? element : element?.parentElement;
+    for (let depth = 0; node && depth < 10; depth++, node = node.parentElement) {
+        const text = String(node.innerText || node.textContent || '').replace(/\\s+/g, ' ').trim();
+        if (text.length > 1800) break;
+        const isContextWindow = /(?:context window|контекстное окно)/i.test(text);
+        const hasUsageBreakdown = /(?:instructions and tools|conversation|tokens?|инструкции и инструменты|диалог|токен)/i.test(text);
+        if (isContextWindow && hasUsageBreakdown) return /^Free capacity$/i.test(original) ? 'Свободный объём' : 'Свободно';
+    }
+    return null;
+}
+
+function agModelBadgeLabel(value, element) {
     if (typeof value !== 'string') return null;
     const badge = /^new(?:\\s*(ⓘ))?$/i.exec(value.trim());
     if (!badge || !element?.closest('.bg-secondary.rounded-full') ||
         !element.closest('[data-testid="model-selector-panel"]')) return null;
-    return badge[1] ? 'Задать ⓘ' : 'Задать';
+    return badge[1] ? 'Выбрать ⓘ' : 'Выбрать';
 }
 
 const agEffortLabels = {
@@ -162,6 +201,8 @@ function agContextualModelLabel(value, element) {
 }
 
 function translateString(value, element) {
+    const capacity = agContextualFreeCapacityLabel(value, element);
+    if (capacity) return agSpliceLiteral(value, value.trim(), capacity);
     const localized = agContextualModelLabel(value, element);
     if (localized) return agSpliceLiteral(value, value.trim(), localized);`);
     engine = replaceAnchor(engine, '    if (!trimmed || !hasTranslation(trimmed)) {', `    if (agContextualModelLabel(trimmed, parent)) return true;
@@ -304,3 +345,4 @@ function main() {
 
 try { main(); }
 catch (error) { console.error(error.message); process.exitCode = 1; }
+
