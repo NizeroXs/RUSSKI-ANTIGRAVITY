@@ -1,8 +1,13 @@
 'use strict';
 
-if ('noAsar' in process) process.noAsar = true;
+if (process.versions && process.versions.electron) process.noAsar = true;
 
-const fs = require('node:fs');
+const fs = (() => {
+    if (process.versions && process.versions.electron) {
+        try { return require('original-fs'); } catch {}
+    }
+    return require('node:fs');
+})();
 const path = require('node:path');
 const vm = require('node:vm');
 const {readAsar, repack, hash} = require('./asar.cjs');
