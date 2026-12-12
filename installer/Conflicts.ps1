@@ -1,7 +1,8 @@
 ﻿param(
     [switch]$ReadOnly,
     [switch]$AutoSelect,
-    [string]$AppPath
+    [string]$AppPath,
+    [string]$EngineDll
 )
 # Optional legacy Antigravity mod / DNS-patch detector. Changes nothing without explicit user confirmation.
 $ErrorActionPreference = 'Stop'
@@ -74,10 +75,10 @@ $knownModDirs = @(
     @{ Path = $localAgyUnlock;     Tag = 'agy-unlock (LocalAppData)';         NeedsAdmin = $false }
 )
 
-function Test-KnownHelperPath([string]$CandidatePath) {
+function Test-KnownHelperPath([string]$CandidatePath, [string[]]$Helpers = $script:knownHelpers) {
     $norm = Normalize-FullPath $CandidatePath
     if ([string]::IsNullOrWhiteSpace($norm)) { return $false }
-    foreach ($kh in $knownHelpers) {
+    foreach ($kh in $Helpers) {
         if ($norm.Equals($kh, [StringComparison]::OrdinalIgnoreCase)) { return $true }
     }
     return $false
@@ -108,10 +109,10 @@ function Add-Candidate([string]$Kind, [string]$Id, [string]$Label, [string]$Snap
     [void]$items.Add([pscustomobject]@{ Kind = $Kind; Id = $Id; Label = $Label; Snapshot = $Snapshot; NeedsAdmin = $NeedsAdmin })
 }
 
-function Task-Matches($Task, [string]$Name) {
+function Task-Matches($Task, [string]$Name, [string[]]$Helpers = $script:knownHelpers) {
     if (!$Task -or @($Task.Actions).Count -ne 1) { return $false }
     $execPath = Normalize-FullPath ([string]$Task.Actions[0].Execute)
-    if (-not (Test-KnownHelperPath $execPath)) { return $false }
+    if (-not (Test-KnownHelperPath $execPath $Helpers)) { return $false }
     if ($Name -eq 'AG Unlocker DNS') { return ([string]$Task.Actions[0].Arguments -ceq '--dns-forwarder') }
     if ($Name -eq 'AG Unlocker Watchdog') { return ([string]$Task.Actions[0].Arguments -ceq '--watchdog') }
     return $true
@@ -126,232 +127,279 @@ function Rule-Snapshot($Rule) {
     } | ConvertTo-Json -Compress -Depth 5)
 }
 
-# 1. Detect active ag_dns.exe processes first so user sees running task-manager binaries immediately
-try {
-    $procs = Get-Win32Processes "Name = 'ag_dns.exe'"
-    foreach ($process in @($procs)) {
-        if (!$process) { continue }
-        $procId = [string]$process.ProcessId
-        if ($process.ExecutablePath) {
-            $exeFull = Normalize-FullPath ([string]$process.ExecutablePath)
-            if (Test-KnownHelperPath $exeFull) {
-                Add-Candidate 'process' $procId "Запущенный процесс ag_dns.exe (PID $procId): $exeFull" $exeFull $true
-                [void]$warnings.Add("Процесс ag_dns.exe запущен (PID $procId). Отметьте его для остановки перед удалением файлов.")
-            }
-        } else {
-            [void]$warnings.Add("Найден процесс ag_dns.exe (PID $procId), но путь недоступен.")
-            if (-not $isAdmin) {
-                Add-Candidate 'process-unverified' $procId "Процесс ag_dns.exe (PID $procId) — проверка и остановка" 'unverified-nonadmin' $true
+function Invoke-ConflictScan([string]$TargetAppPath, [bool]$AdminFlag, [string[]]$TasksToCheck, [string[]]$HelpersToCheck, [object[]]$ModDirsToCheck, [string[]]$DomainsToCheck, [string[]]$NrptComments, [string]$HostsPath, [string]$HostsBlockPattern) {
+    $scanItems = New-Object System.Collections.ArrayList
+    $scanWarnings = New-Object System.Collections.ArrayList
+
+    $addCand = {
+        param([string]$Kind, [string]$Id, [string]$Label, [string]$Snapshot, [bool]$NeedsAdmin)
+        [void]$scanItems.Add([pscustomobject]@{ Kind = $Kind; Id = $Id; Label = $Label; Snapshot = $Snapshot; NeedsAdmin = $NeedsAdmin })
+    }
+
+    # 1. Detect active ag_dns.exe processes first so user sees running task-manager binaries immediately
+    try {
+        $procs = Get-Win32Processes "Name = 'ag_dns.exe'"
+        foreach ($process in @($procs)) {
+            if (!$process) { continue }
+            $procId = [string]$process.ProcessId
+            if ($process.ExecutablePath) {
+                $exeFull = Normalize-FullPath ([string]$process.ExecutablePath)
+                if (Test-KnownHelperPath $exeFull $HelpersToCheck) {
+                    & $addCand 'process' $procId "Запущенный процесс ag_dns.exe (PID $procId): $exeFull" $exeFull $true
+                    [void]$scanWarnings.Add("Процесс ag_dns.exe запущен (PID $procId). Отметьте его для остановки перед удалением файлов.")
+                }
+            } else {
+                [void]$scanWarnings.Add("Найден процесс ag_dns.exe (PID $procId), но путь недоступен.")
+                if (-not $AdminFlag) {
+                    & $addCand 'process-unverified' $procId "Процесс ag_dns.exe (PID $procId) — проверка и остановка" 'unverified-nonadmin' $true
+                }
             }
         }
-    }
-} catch { [void]$warnings.Add('Не удалось проверить запущенный процесс ag_dns.exe.') }
+    } catch { [void]$scanWarnings.Add('Не удалось проверить запущенный процесс ag_dns.exe.') }
 
-# 2. Scheduled tasks (known AG Unlocker tasks + any task executing a known ag_dns.exe helper)
-if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) {
-    $seenTasks = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-    foreach ($name in $oldTasks) {
-        try {
-            $task = Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue
-            if (Task-Matches $task $name) {
-                $xml = Export-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction Stop
-                $taskKey = "\|$name"
-                if ($seenTasks.Add($taskKey)) {
-                    Add-Candidate 'task' $taskKey "Задание планировщика: $name" $xml $true
-                }
-            }
-        } catch { [void]$warnings.Add("Не удалось проверить задание $name.") }
-    }
-
-    try {
-        $allTasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue)
-        foreach ($t in $allTasks) {
-            if (!$t -or !$t.TaskName) { continue }
-            $tPath = if ($t.TaskPath) { [string]$t.TaskPath } else { '\' }
-            $taskKey = "$tPath|$($t.TaskName)"
-            if ($seenTasks.Contains($taskKey)) { continue }
-            $execMatches = $false
-            foreach ($act in @($t.Actions)) {
-                if ($act -and $act.Execute -and (Test-KnownHelperPath ([string]$act.Execute))) {
-                    $execMatches = $true
-                    break
-                }
-            }
-            if ($execMatches) {
-                try {
-                    $xml = Export-ScheduledTask -TaskName $t.TaskName -TaskPath $tPath -ErrorAction Stop
+    # 2. Scheduled tasks (known AG Unlocker tasks + any task executing a known ag_dns.exe helper)
+    if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) {
+        $seenTasks = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        foreach ($name in $TasksToCheck) {
+            try {
+                $task = Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue
+                if (Task-Matches $task $name $HelpersToCheck) {
+                    $xml = Export-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction Stop
+                    $taskKey = "\|$name"
                     if ($seenTasks.Add($taskKey)) {
-                        Add-Candidate 'task' $taskKey "Задание планировщика: $tPath$($t.TaskName)" $xml $true
+                        & $addCand 'task' $taskKey "Задание планировщика: $name" $xml $true
                     }
-                } catch {}
+                }
+            } catch { [void]$scanWarnings.Add("Не удалось проверить задание $name.") }
+        }
+
+        try {
+            $allTasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue)
+            foreach ($t in $allTasks) {
+                if (!$t -or !$t.TaskName) { continue }
+                $tPath = if ($t.TaskPath) { [string]$t.TaskPath } else { '\' }
+                $taskKey = "$tPath|$($t.TaskName)"
+                if ($seenTasks.Contains($taskKey)) { continue }
+                $execMatches = $false
+                foreach ($act in @($t.Actions)) {
+                    if ($act -and $act.Execute -and (Test-KnownHelperPath ([string]$act.Execute) $HelpersToCheck)) {
+                        $execMatches = $true
+                        break
+                    }
+                }
+                if ($execMatches) {
+                    try {
+                        $xml = Export-ScheduledTask -TaskName $t.TaskName -TaskPath $tPath -ErrorAction Stop
+                        if ($seenTasks.Add($taskKey)) {
+                            & $addCand 'task' $taskKey "Задание планировщика: $tPath$($t.TaskName)" $xml $true
+                        }
+                    } catch {}
+                }
+            }
+        } catch {}
+    } else { [void]$scanWarnings.Add('Проверка заданий планировщика недоступна.') }
+
+    # 3. Windows Services pointing strictly to known ag_dns.exe paths
+    try {
+        $svcs = if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
+            Get-CimInstance Win32_Service -ErrorAction SilentlyContinue
+        } else {
+            Get-WmiObject Win32_Service -ErrorAction SilentlyContinue
+        }
+        foreach ($svc in @($svcs)) {
+            if (!$svc -or -not ($svc.PSObject.Properties['PathName']) -or [string]::IsNullOrWhiteSpace($svc.PathName)) { continue }
+            $svcPath = Normalize-FullPath ([string]$svc.PathName)
+            if (Test-KnownHelperPath $svcPath $HelpersToCheck) {
+                $svcSnap = (@{ Name = [string]$svc.Name; DisplayName = [string]$svc.DisplayName; PathName = [string]$svc.PathName; StartMode = [string]$svc.StartMode } | ConvertTo-Json -Compress)
+                & $addCand 'service' ([string]$svc.Name) "Служба Windows: $($svc.Name) ($svcPath)" $svcSnap $true
             }
         }
     } catch {}
-} else { [void]$warnings.Add('Проверка заданий планировщика недоступна.') }
 
-# 3. Windows Services pointing strictly to known ag_dns.exe paths
-try {
-    $svcs = if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
-        Get-CimInstance Win32_Service -ErrorAction SilentlyContinue
-    } else {
-        Get-WmiObject Win32_Service -ErrorAction SilentlyContinue
-    }
-    foreach ($svc in @($svcs)) {
-        if (!$svc -or -not ($svc.PSObject.Properties['PathName']) -or [string]::IsNullOrWhiteSpace($svc.PathName)) { continue }
-        $svcPath = Normalize-FullPath ([string]$svc.PathName)
-        if (Test-KnownHelperPath $svcPath) {
-            $svcSnap = (@{ Name = [string]$svc.Name; DisplayName = [string]$svc.DisplayName; PathName = [string]$svc.PathName; StartMode = [string]$svc.StartMode } | ConvertTo-Json -Compress)
-            Add-Candidate 'service' ([string]$svc.Name) "Служба Windows: $($svc.Name) ($svcPath)" $svcSnap $true
-        }
-    }
-} catch {}
+    # 4. Known NRPT DNS rules
+    if (Get-Command Get-DnsClientNrptRule -ErrorAction SilentlyContinue) {
+        try {
+            foreach ($rule in @(Get-DnsClientNrptRule -ErrorAction Stop)) {
+                $domains = @($rule.Namespace | ForEach-Object { [string]$_ })
+                if ($rule.Comment -in $NrptComments -and $domains.Count -eq 1 -and $domains[0] -in $DomainsToCheck) {
+                    $label = "DNS-правило NRPT: $($domains[0]) ($($rule.Comment))"
+                    & $addCand 'nrpt' ([string]$rule.Name) $label (Rule-Snapshot $rule) $true
+                }
+            }
+        } catch { [void]$scanWarnings.Add('Не удалось проверить DNS-правила. Запустите проверку от имени администратора.') }
+    } else { [void]$scanWarnings.Add('Проверка DNS-правил недоступна.') }
 
-# 4. Known NRPT DNS rules
-if (Get-Command Get-DnsClientNrptRule -ErrorAction SilentlyContinue) {
+    # 5. Proxy environment variables
+    foreach ($scopeInfo in @(
+        @{ Scope = 'User'; Kind = 'env'; NeedsAdmin = $false; Prefix = 'Переменная пользователя' },
+        @{ Scope = 'Machine'; Kind = 'env-machine'; NeedsAdmin = $true; Prefix = 'Системная переменная' }
+    )) {
+        try {
+            $envValue = [Environment]::GetEnvironmentVariable('AG_LS_PROXY', $scopeInfo.Scope)
+            if ($envValue -ceq 'http://127.0.0.1:53129') {
+                & $addCand $scopeInfo.Kind 'AG_LS_PROXY' "$($scopeInfo.Prefix) AG_LS_PROXY (127.0.0.1:53129)" $envValue $scopeInfo.NeedsAdmin
+            }
+        } catch { [void]$scanWarnings.Add("Не удалось проверить переменную AG_LS_PROXY ($($scopeInfo.Scope)).") }
+    }
+
+    # 6. Marked ANTIGRAVITY-BYPASS-RUSSIA hosts block
     try {
-        foreach ($rule in @(Get-DnsClientNrptRule -ErrorAction Stop)) {
-            $domains = @($rule.Namespace | ForEach-Object { [string]$_ })
-            if ($rule.Comment -in $comments -and $domains.Count -eq 1 -and $domains[0] -in $oldDomains) {
-                $label = "DNS-правило NRPT: $($domains[0]) ($($rule.Comment))"
-                Add-Candidate 'nrpt' ([string]$rule.Name) $label (Rule-Snapshot $rule) $true
+        if (Test-Path -LiteralPath $HostsPath -PathType Leaf) {
+            $bytes = [IO.File]::ReadAllBytes($HostsPath)
+            $text = [Text.Encoding]::GetEncoding(28591).GetString($bytes)
+            $matches = [regex]::Matches($text, $HostsBlockPattern)
+            if ($matches.Count -eq 1) {
+                & $addCand 'hosts' 'hosts' 'Отмеченный блок ANTIGRAVITY-BYPASS-RUSSIA в hosts' (Get-FileSha256 $HostsPath) $true
+            } elseif ($matches.Count -gt 1) {
+                [void]$scanWarnings.Add('Найдено несколько блоков ANTIGRAVITY-BYPASS-RUSSIA в hosts. Автоматическое изменение отключено.')
             }
         }
-    } catch { [void]$warnings.Add('Не удалось проверить DNS-правила. Запустите проверку от имени администратора.') }
-} else { [void]$warnings.Add('Проверка DNS-правил недоступна.') }
+    } catch { [void]$scanWarnings.Add('Не удалось проверить файл hosts.') }
 
-# 5. Proxy environment variables
-foreach ($scopeInfo in @(
-    @{ Scope = 'User'; Kind = 'env'; NeedsAdmin = $false; Prefix = 'Переменная пользователя' },
-    @{ Scope = 'Machine'; Kind = 'env-machine'; NeedsAdmin = $true; Prefix = 'Системная переменная' }
-)) {
-    try {
-        $envValue = [Environment]::GetEnvironmentVariable('AG_LS_PROXY', $scopeInfo.Scope)
-        if ($envValue -ceq 'http://127.0.0.1:53129') {
-            Add-Candidate $scopeInfo.Kind 'AG_LS_PROXY' "$($scopeInfo.Prefix) AG_LS_PROXY (127.0.0.1:53129)" $envValue $scopeInfo.NeedsAdmin
+    # 7. Dedicated legacy mod directories (AntigravityBypassRussia, AGUnlocker, AntigravityBypass, agy-unlock)
+    foreach ($entry in $ModDirsToCheck) {
+        $dirPath = $entry.Path
+        if (-not (Test-Path -LiteralPath $dirPath -PathType Container)) { continue }
+        if (Test-IsReparsePoint $dirPath) {
+            [void]$scanWarnings.Add("Папка $dirPath является ссылкой и пропущена в целях безопасности.")
+            continue
         }
-    } catch { [void]$warnings.Add("Не удалось проверить переменную AG_LS_PROXY ($($scopeInfo.Scope)).") }
-}
-
-# 6. Marked ANTIGRAVITY-BYPASS-RUSSIA hosts block
-try {
-    if (Test-Path -LiteralPath $hosts -PathType Leaf) {
-        $bytes = [IO.File]::ReadAllBytes($hosts)
-        $text = [Text.Encoding]::GetEncoding(28591).GetString($bytes)
-        $matches = [regex]::Matches($text, $blockPattern)
-        if ($matches.Count -eq 1) {
-            Add-Candidate 'hosts' 'hosts' 'Отмеченный блок ANTIGRAVITY-BYPASS-RUSSIA в hosts' (Get-FileSha256 $hosts) $true
-        } elseif ($matches.Count -gt 1) {
-            [void]$warnings.Add('Найдено несколько блоков ANTIGRAVITY-BYPASS-RUSSIA в hosts. Автоматическое изменение отключено.')
+        try {
+            $snap = Get-DirSnapshot $dirPath
+            $hasDnsExe = Test-Path -LiteralPath (Join-Path $dirPath 'ag_dns.exe') -PathType Leaf
+            $fileCount = @($snap.Split('|')[0])[0]
+            $detail = if ($hasDnsExe) { "включая ag_dns.exe, файлов: $fileCount" } else { "файлов: $fileCount" }
+            & $addCand 'dir' $dirPath "Папка $($entry.Tag) ($detail): $dirPath" $snap ([bool]$entry.NeedsAdmin)
+        } catch {
+            [void]$scanWarnings.Add("Папку $dirPath оставлено без изменений; проверьте её вручную.")
         }
     }
-} catch { [void]$warnings.Add('Не удалось проверить файл hosts.') }
 
-# 7. Dedicated legacy mod directories (AntigravityBypassRussia, AGUnlocker, AntigravityBypass, agy-unlock)
-foreach ($entry in $knownModDirs) {
-    $dirPath = $entry.Path
-    if (-not (Test-Path -LiteralPath $dirPath -PathType Container)) { continue }
-    if (Test-IsReparsePoint $dirPath) {
-        [void]$warnings.Add("Папка $dirPath является ссылкой и пропущена в целях безопасности.")
-        continue
-    }
+    # 8. Detect explicit markers of third-party patchers safely (never delete unknown tools)
     try {
-        $snap = Get-DirSnapshot $dirPath
-        $hasDnsExe = Test-Path -LiteralPath (Join-Path $dirPath 'ag_dns.exe') -PathType Leaf
-        $fileCount = @($snap.Split('|')[0])[0]
-        $detail = if ($hasDnsExe) { "включая ag_dns.exe, файлов: $fileCount" } else { "файлов: $fileCount" }
-        Add-Candidate 'dir' $dirPath "Папка $($entry.Tag) ($detail): $dirPath" $snap ([bool]$entry.NeedsAdmin)
-    } catch {
-        [void]$warnings.Add("Папку $dirPath оставлено без изменений; проверьте её вручную.")
-    }
-}
-
-# 8. Detect explicit markers of third-party patchers safely (never delete unknown tools)
-try {
-    $regionFixBin = Join-Path $env:LOCALAPPDATA 'Programs\AntigravityRegionFix\bin'
-    if (Test-Path -LiteralPath $regionFixBin -PathType Container) {
-        foreach ($scriptFile in @(Get-ChildItem -LiteralPath $regionFixBin -File -ErrorAction SilentlyContinue)) {
-            if ($scriptFile.Length -le 65536) {
-                $content = [IO.File]::ReadAllText($scriptFile.FullName, [Text.Encoding]::UTF8)
-                if ($content -match '# antigravity-region-fix launcher') {
-                    [void]$warnings.Add("Обнаружен сторонний загрузчик antigravity-region-fix: $($scriptFile.FullName). Он не удаляется автоматически.")
-                    break
+        $regionFixBin = Join-Path $env:LOCALAPPDATA 'Programs\AntigravityRegionFix\bin'
+        if (Test-Path -LiteralPath $regionFixBin -PathType Container) {
+            foreach ($scriptFile in @(Get-ChildItem -LiteralPath $regionFixBin -File -ErrorAction SilentlyContinue)) {
+                if ($scriptFile.Length -le 65536) {
+                    $content = [IO.File]::ReadAllText($scriptFile.FullName, [Text.Encoding]::UTF8)
+                    if ($content -match '# antigravity-region-fix launcher') {
+                        [void]$scanWarnings.Add("Обнаружен сторонний загрузчик antigravity-region-fix: $($scriptFile.FullName). Он не удаляется автоматически.")
+                        break
+                    }
                 }
             }
         }
-    }
-} catch {}
-
-if (-not [string]::IsNullOrWhiteSpace($AppPath)) {
-    try {
-        $srvDir = Join-Path $AppPath 'resources\bin'
-        if (Test-Path -LiteralPath $srvDir -PathType Container) {
-            $sidecars = @('language_server.exe.agybak', 'language_server.exe.pagy.json') | Where-Object { Test-Path -LiteralPath (Join-Path $srvDir $_) -PathType Leaf }
-            if ($sidecars.Count -gt 0) {
-                [void]$warnings.Add('Обнаружены файлы стороннего патча рядом с language_server.exe (' + ($sidecars -join ', ') + '). Если основной файл изменён, сначала восстановите оригинал прежним патчером.')
-            }
-        }
     } catch {}
+
+    if (-not [string]::IsNullOrWhiteSpace($TargetAppPath)) {
+        try {
+            $srvDir = Join-Path $TargetAppPath 'resources\bin'
+            if (Test-Path -LiteralPath $srvDir -PathType Container) {
+                $sidecars = @('language_server.exe.agybak', 'language_server.exe.pagy.json') | Where-Object { Test-Path -LiteralPath (Join-Path $srvDir $_) -PathType Leaf }
+                if ($sidecars.Count -gt 0) {
+                    [void]$scanWarnings.Add('Обнаружены файлы стороннего патча рядом с language_server.exe (' + ($sidecars -join ', ') + '). Если основной файл изменён, сначала восстановите оригинал прежним патчером.')
+                }
+            }
+        } catch {}
+    }
+
+    return @{ Items = [object[]]$scanItems.ToArray(); Warnings = [object[]]$scanWarnings.ToArray() }
 }
 
 if ($ReadOnly) {
+    $scanRes = Invoke-ConflictScan $AppPath $isAdmin $oldTasks $knownHelpers $knownModDirs $oldDomains $comments $hosts $blockPattern
     [pscustomobject]@{
         Administrator = $isAdmin
-        Candidates = @($items | ForEach-Object { [pscustomobject]@{ Type = $_.Kind; Id = $_.Id; Label = $_.Label; NeedsAdmin = $_.NeedsAdmin } })
-        Warnings = @($warnings)
+        Candidates = @($scanRes.Items | ForEach-Object { [pscustomobject]@{ Type = $_.Kind; Id = $_.Id; Label = $_.Label; NeedsAdmin = $_.NeedsAdmin } })
+        Warnings = @($scanRes.Warnings)
     } | ConvertTo-Json -Depth 6
     return
 }
-Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Drawing
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
-$installScriptPath = Join-Path $PSScriptRoot 'Install.ps1'
-if (!(Test-Path -LiteralPath $installScriptPath)) {
-    throw 'Не найден файл Install.ps1 для загрузки движка интерфейса.'
-}
-$installText = [IO.File]::ReadAllText($installScriptPath, [Text.Encoding]::UTF8)
-$csMatch = [regex]::Match($installText, "(?s)\`$glassCs\s*=\s*@'\r?\n(.*?)\r?\n'@")
-if (-not $csMatch.Success) {
-    throw 'Не удалось загрузить модуль LiquidGlassRenderer из Install.ps1.'
-}
-$glassCs = $csMatch.Groups[1].Value
-$csSha = [Security.Cryptography.SHA256]::Create()
-try {
-    $csTag = ([BitConverter]::ToString($csSha.ComputeHash([Text.Encoding]::UTF8.GetBytes($glassCs))) -replace '-', '').Substring(0, 16).ToLowerInvariant()
-} finally {
-    $csSha.Dispose()
-}
 $glassCacheDir = Join-Path $env:LOCALAPPDATA 'Antigravity-RU-Patcher\cache'
-$glassDllPath = Join-Path $glassCacheDir ("GlassEngine_" + $csTag + ".dll")
+$loadedDllPath = ''
 $glassLoaded = $false
-if (Test-Path -LiteralPath $glassDllPath) {
+$testLoaded = {
+    return (($null -ne ('LiquidGlassRenderer' -as [Type])) -and
+            ($null -ne ([LiquidGlassRenderer].GetMethod('LoadOrRenderConflictsTextures'))) -and
+            ($null -ne ([LiquidWaterManager].GetMethod('AnimateWindowClose'))))
+}
+
+if (-not [string]::IsNullOrWhiteSpace($EngineDll) -and (Test-Path -LiteralPath $EngineDll -PathType Leaf)) {
     try {
-        [void][Reflection.Assembly]::LoadFrom($glassDllPath)
-        $glassLoaded = ($null -ne ('LiquidWaterManager' -as [Type]))
-    } catch {
-        $glassLoaded = $false
-    }
+        [void][Reflection.Assembly]::LoadFrom($EngineDll)
+        if (& $testLoaded) {
+            $glassLoaded = $true
+            $loadedDllPath = $EngineDll
+        }
+    } catch { $glassLoaded = $false }
 }
 if (-not $glassLoaded) {
-    $refs = @('System.Drawing', 'System.Windows.Forms', 'PresentationCore', 'WindowsBase', 'PresentationFramework', 'System.Xaml')
+    $installScriptPath = Join-Path $PSScriptRoot 'Install.ps1'
+    if (!(Test-Path -LiteralPath $installScriptPath)) {
+        throw 'Не найден файл Install.ps1 для загрузки движка интерфейса.'
+    }
+    $installText = [IO.File]::ReadAllText($installScriptPath, [Text.Encoding]::UTF8)
+    $csMatch = [regex]::Match($installText, "(?s)\`$glassCs\s*=\s*@'\r?\n(.*?)\r?\n'@")
+    if (-not $csMatch.Success) {
+        throw 'Не удалось загрузить модуль LiquidGlassRenderer из Install.ps1.'
+    }
+    $glassCs = $csMatch.Groups[1].Value
+    $csSha = [Security.Cryptography.SHA256]::Create()
     try {
-        New-Item -ItemType Directory -Force -Path $glassCacheDir | Out-Null
-        if (Test-Path -LiteralPath $glassDllPath) { Remove-Item -LiteralPath $glassDllPath -Force -ErrorAction SilentlyContinue }
-        Add-Type -ReferencedAssemblies $refs -OutputAssembly $glassDllPath -TypeDefinition $glassCs
-        [void][Reflection.Assembly]::LoadFrom($glassDllPath)
-    } catch {
-        Add-Type -ReferencedAssemblies $refs -TypeDefinition $glassCs
+        $csTag = ([BitConverter]::ToString($csSha.ComputeHash([Text.Encoding]::UTF8.GetBytes($glassCs))) -replace '-', '').Substring(0, 16).ToLowerInvariant()
+    } finally {
+        $csSha.Dispose()
+    }
+    $glassDllPath = Join-Path $glassCacheDir ("GlassEngine_" + $csTag + ".dll")
+    if (Test-Path -LiteralPath $glassDllPath -PathType Leaf) {
+        try {
+            [void][Reflection.Assembly]::LoadFrom($glassDllPath)
+            if (& $testLoaded) {
+                $glassLoaded = $true
+                $loadedDllPath = $glassDllPath
+            }
+        } catch { $glassLoaded = $false }
+    }
+    if (-not $glassLoaded) {
+        $refs = @('System.Drawing', 'System.Windows.Forms', 'PresentationCore', 'WindowsBase', 'PresentationFramework', 'System.Xaml')
+        try {
+            New-Item -ItemType Directory -Force -Path $glassCacheDir | Out-Null
+            if (Test-Path -LiteralPath $glassDllPath) { Remove-Item -LiteralPath $glassDllPath -Force -ErrorAction SilentlyContinue }
+            Add-Type -ReferencedAssemblies $refs -OutputAssembly $glassDllPath -TypeDefinition $glassCs
+            [void][Reflection.Assembly]::LoadFrom($glassDllPath)
+            $loadedDllPath = $glassDllPath
+        } catch {
+            Add-Type -ReferencedAssemblies $refs -TypeDefinition $glassCs
+            $loadedDllPath = $csTag
+        }
     }
 }
+$dllTag = if (-not [string]::IsNullOrWhiteSpace($loadedDllPath)) { ([IO.Path]::GetFileNameWithoutExtension($loadedDllPath) -replace '^GlassEngine_', '') } else { 'mem' }
 
 $dpiScale = 1.25
 try {
-    $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
-    $dpiScale = [Math]::Max(1.0, [Math]::Min(2.0, $g.DpiX / 96.0))
-    $g.Dispose()
+    $appliedDpi = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Control Panel\Desktop\WindowMetrics', 'AppliedDPI', $null)
+    if ($null -eq $appliedDpi) {
+        $appliedDpi = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Control Panel\Desktop', 'LogPixels', 96)
+    }
+    if ($null -ne $appliedDpi -and [int]$appliedDpi -ge 96) {
+        $dpiScale = [Math]::Max(1.0, [Math]::Min(2.0, ([double][int]$appliedDpi) / 96.0))
+    }
 } catch {}
 $renderScale = [Math]::Max(1.5, $dpiScale)
 
 $W = 780; $H = 560
-$tex = [LiquidGlassRenderer]::RenderConflictsGuiTextures($W, $H, $renderScale, $PSScriptRoot)
+$wpTag = 'none'
+$wpPath = Join-Path $PSScriptRoot 'oled-planet.jpg'
+if (Test-Path -LiteralPath $wpPath -PathType Leaf) {
+    $wpInfo = Get-Item -LiteralPath $wpPath
+    $wpTag = ($wpInfo.Length.ToString() + '_' + $wpInfo.LastWriteTimeUtc.Ticks.ToString())
+}
+$confTexTag = ($dllTag + '_' + $wpTag + '_' + $W + 'x' + $H + '_' + ([int][Math]::Round($renderScale * 100)).ToString())
+$confCachePath = Join-Path $glassCacheDir ("TexCache_Conflicts_" + $confTexTag + ".bin")
+$tex = [LiquidGlassRenderer]::LoadOrRenderConflictsTextures($W, $H, $renderScale, $PSScriptRoot, $confCachePath)
 $sceneBmp          = $tex[0]
 $resultCardBmp     = $tex[1]
 $btnApplyNorm      = $tex[2][0];  $btnApplyHov      = $tex[2][1];  $btnApplyPress      = $tex[2][2]
@@ -364,17 +412,8 @@ $btnResultYesNorm  = $tex[8][0];  $btnResultYesHov  = $tex[8][1];  $btnResultYes
 $btnResultNoNorm   = $tex[9][0];  $btnResultNoHov   = $tex[9][1];  $btnResultNoPress   = $tex[9][2]
 $btnResultClsNorm  = $tex[10][0]; $btnResultClsHov  = $tex[10][1]; $btnResultClsPress  = $tex[10][2]
 
-$showElevate = (-not $isAdmin -and @($items | Where-Object { $_.NeedsAdmin }).Count -gt 0)
-$elevateVisibility = if ($showElevate) { 'Visible' } else { 'Collapsed' }
-$statusMsgText = if ($items.Count -eq 0) {
-    'Известные следы прошлых патчеров и DNS-патчей не найдены.'
-} elseif ($AutoSelect) {
-    "Найдено компонентов: $($items.Count). Доступные проверенные элементы отмечены — проверьте список и подтвердите удаление."
-} else {
-    "Найдено компонентов: $($items.Count). По умолчанию ничего не отмечено."
-}
-if ($warnings.Count) { $statusMsgText += ' ' + ($warnings -join ' ') }
-$statusDotColor = if ($items.Count -eq 0) { '#30D158' } else { '#FF9F0A' }
+$elevateVisibility = 'Collapsed'
+$statusDotColor = '#64D2FF'
 
 [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -404,7 +443,6 @@ $statusDotColor = if ($items.Count -eq 0) { '#30D158' } else { '#FF9F0A' }
                 </Trigger>
                 <Trigger Property="IsPressed" Value="True">
                     <Setter TargetName="ImgPress" Property="Opacity" Value="1"/>
-                    <Setter TargetName="BtnRoot" Property="Margin" Value="0,1,0,-1"/>
                 </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
                     <Setter TargetName="BtnRoot" Property="Opacity" Value="0.45"/>
@@ -445,6 +483,7 @@ $statusDotColor = if ($items.Count -eq 0) { '#30D158' } else { '#FF9F0A' }
         </Style>
     </Window.Resources>
     <Grid x:Name="DragSurface" Width="$W" Height="$H" Background="Transparent" UseLayoutRounding="True" SnapsToDevicePixels="True">
+        <Grid x:Name="WinGlassShell" Opacity="0" RenderTransformOrigin="0.5,0.5">
         <Image x:Name="SceneImg" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
         <Border Margin="36,36,36,36" CornerRadius="30" Background="Transparent">
             <Grid>
@@ -482,11 +521,21 @@ $statusDotColor = if ($items.Count -eq 0) { '#30D158' } else { '#FF9F0A' }
 
                     <!-- Status pill -->
                     <Grid VerticalAlignment="Top" Margin="0,340,0,0" Height="48">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,16,0">
-                            <Ellipse x:Name="StatusDot" Width="10" Height="10" Fill="$statusDotColor" Margin="0,2,10,0" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="StatusText" TextWrapping="Wrap" Foreground="#FFFFFFFF" FontSize="12"
-                                       MaxWidth="612" VerticalAlignment="Center" Effect="{StaticResource CrispTextShadow}"/>
-                        </StackPanel>
+                        <Grid Margin="16,4,16,4">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse x:Name="StatusDot" Width="10" Height="10" Fill="$statusDotColor" Margin="0,2,10,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="StatusText" TextWrapping="Wrap" Foreground="#FFFFFFFF" FontSize="12"
+                                           MaxWidth="612" VerticalAlignment="Center" Effect="{StaticResource CrispTextShadow}"
+                                           Text="Поиск следов прошлых установленных патчеров…"/>
+                            </StackPanel>
+                            <ProgressBar x:Name="ScanBusyBar" Grid.Row="1" Height="3.5" Margin="0,4,0,0"
+                                         IsIndeterminate="True" Visibility="Visible"
+                                         Foreground="#5AC8FA" Background="#33FFFFFF" BorderThickness="0"/>
+                        </Grid>
                     </Grid>
 
                     <!-- Action buttons -->
@@ -520,8 +569,8 @@ $statusDotColor = if ($items.Count -eq 0) { '#30D158' } else { '#FF9F0A' }
 
                 <!-- iOS 27 Liquid Glass modal -->
                 <Grid x:Name="ResultOverlay" Visibility="Collapsed">
-                    <Border CornerRadius="30" Background="#9E02050D"/>
-                    <Grid Width="500" Height="290" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Border CornerRadius="30" Background="#B202050D"/>
+                    <Grid x:Name="ResultCardShell" Width="500" Height="290" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Image x:Name="ResultCardImg" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
                         <Button Width="32" Height="32" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,16,0" Cursor="Hand"
                                 x:Name="ResultCloseBtn" Template="{StaticResource GlassButtonTemplate}"
@@ -574,6 +623,7 @@ $statusDotColor = if ($items.Count -eq 0) { '#30D158' } else { '#FF9F0A' }
                 </Grid>
             </Grid>
         </Border>
+        </Grid>
     </Grid>
 </Window>
 "@
@@ -583,15 +633,19 @@ $win = [Windows.Markup.XamlReader]::Load($reader)
 
 $SceneImg = $win.FindName('SceneImg'); $SceneImg.Source = $sceneBmp
 $DragSurface = $win.FindName('DragSurface')
+$WinGlassShell = $win.FindName('WinGlassShell')
 $WinCloseBtn = $win.FindName('WinCloseBtn')
 $ItemsHost = $win.FindName('ItemsHost')
 $EmptyHint = $win.FindName('EmptyHint')
-$StatusText = $win.FindName('StatusText'); $StatusText.Text = $statusMsgText
-$ApplyBtn = $win.FindName('ApplyBtn')
-$SelectAllBtn = $win.FindName('SelectAllBtn')
+$StatusDot = $win.FindName('StatusDot')
+$StatusText = $win.FindName('StatusText')
+$ScanBusyBar = $win.FindName('ScanBusyBar')
+$ApplyBtn = $win.FindName('ApplyBtn'); $ApplyBtn.IsEnabled = $false
+$SelectAllBtn = $win.FindName('SelectAllBtn'); $SelectAllBtn.IsEnabled = $false
 $CloseFootBtn = $win.FindName('CloseFootBtn')
 $ElevateBtn = $win.FindName('ElevateBtn')
 $ResultOverlay = $win.FindName('ResultOverlay')
+$ResultCardShell = $win.FindName('ResultCardShell')
 $ResultCardImg = $win.FindName('ResultCardImg'); $ResultCardImg.Source = $resultCardBmp
 $ResultCloseBtn = $win.FindName('ResultCloseBtn')
 $ResultIconBadge = $win.FindName('ResultIconBadge')
@@ -618,35 +672,124 @@ foreach ($gb in @($ApplyBtn, $SelectAllBtn, $CloseFootBtn, $ElevateBtn, $WinClos
 
 $checkBoxes = New-Object 'System.Collections.Generic.List[object]'
 $checkStyle = $win.Resources['GlassCheckBoxStyle']
-if ($items.Count -eq 0) {
-    $EmptyHint.Visibility = 'Visible'
-    $SelectAllBtn.IsEnabled = $false
-} else {
-    for ($idx = 0; $idx -lt $items.Count; $idx++) {
-        $item = $items[$idx]
-        $suffix = if ($item.NeedsAdmin -and !$isAdmin) { ' [нужны права администратора]' } else { '' }
-        $cb = New-Object System.Windows.Controls.CheckBox
-        $cb.Style = $checkStyle
-        $cb.Tag = $idx
-        $cb.IsChecked = [bool]($AutoSelect -and $item.Kind -ne 'process-unverified' -and ($isAdmin -or -not $item.NeedsAdmin))
-        $tb = New-Object System.Windows.Controls.TextBlock
-        $tb.Text = ($item.Label + $suffix)
-        $tb.Foreground = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#F2F7FF')
-        $tb.Effect = $win.Resources['CrispTextShadow']
-        $cb.Content = $tb
-        [void]$ItemsHost.Children.Add($cb)
-        [void]$checkBoxes.Add($cb)
+
+$script:ScanHelperScript = @(
+    (Get-Item Function:\Get-FileSha256).ScriptBlock.Ast.Extent.Text,
+    (Get-Item Function:\Normalize-FullPath).ScriptBlock.Ast.Extent.Text,
+    (Get-Item Function:\Test-IsReparsePoint).ScriptBlock.Ast.Extent.Text,
+    (Get-Item Function:\Get-Win32Processes).ScriptBlock.Ast.Extent.Text,
+    (Get-Item Function:\Get-DirSnapshot).ScriptBlock.Ast.Extent.Text,
+    (Get-Item Function:\Test-KnownHelperPath).ScriptBlock.Ast.Extent.Text,
+    (Get-Item Function:\Task-Matches).ScriptBlock.Ast.Extent.Text,
+    (Get-Item Function:\Rule-Snapshot).ScriptBlock.Ast.Extent.Text,
+    (Get-Item Function:\Invoke-ConflictScan).ScriptBlock.Ast.Extent.Text
+) -join "`r`n"
+
+$script:ScanWorker = $null
+$script:ScanTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:ScanTimer.Interval = [TimeSpan]::FromMilliseconds(60)
+$script:ScanTimer.Add_Tick({
+    if ($null -eq $script:ScanWorker -or -not $script:ScanWorker.Handle.IsCompleted) { return }
+    $script:ScanTimer.Stop()
+    $sw = $script:ScanWorker
+    $script:ScanWorker = $null
+    $ScanBusyBar.Visibility = 'Collapsed'
+    try {
+        $out = $sw.Ps.EndInvoke($sw.Handle)
+        $res = $out | Select-Object -Last 1
+        $items.Clear()
+        $warnings.Clear()
+        if ($null -ne $res) {
+            foreach ($it in @($res.Items)) { if ($null -ne $it) { [void]$items.Add($it) } }
+            foreach ($w in @($res.Warnings)) { if (-not [string]::IsNullOrWhiteSpace($w)) { [void]$warnings.Add($w) } }
+        }
+
+        $showElevate = (-not $isAdmin -and @($items | Where-Object { $_.NeedsAdmin }).Count -gt 0)
+        $ElevateBtn.Visibility = if ($showElevate) { 'Visible' } else { 'Collapsed' }
+
+        if ($items.Count -eq 0) {
+            $EmptyHint.Visibility = 'Visible'
+            $SelectAllBtn.IsEnabled = $false
+            $ApplyBtn.IsEnabled = $false
+            $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#30D158')
+            $msgText = 'Известные следы прошлых патчеров и DNS-патчей не найдены.'
+        } else {
+            $EmptyHint.Visibility = 'Collapsed'
+            $SelectAllBtn.IsEnabled = $true
+            $ApplyBtn.IsEnabled = $true
+            $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#FF9F0A')
+            $msgText = if ($AutoSelect) {
+                "Найдено компонентов: $($items.Count). Доступные проверенные элементы отмечены — проверьте список и подтвердите удаление."
+            } else {
+                "Найдено компонентов: $($items.Count). По умолчанию ничего не отмечено."
+            }
+            for ($idx = 0; $idx -lt $items.Count; $idx++) {
+                $item = $items[$idx]
+                $suffix = if ($item.NeedsAdmin -and !$isAdmin) { ' [нужны права администратора]' } else { '' }
+                $cb = New-Object System.Windows.Controls.CheckBox
+                $cb.Style = $checkStyle
+                $cb.Tag = $idx
+                $cb.IsChecked = [bool]($AutoSelect -and $item.Kind -ne 'process-unverified' -and ($isAdmin -or -not $item.NeedsAdmin))
+                $tb = New-Object System.Windows.Controls.TextBlock
+                $tb.Text = ($item.Label + $suffix)
+                $tb.Foreground = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#F2F7FF')
+                $tb.Effect = $win.Resources['CrispTextShadow']
+                $cb.Content = $tb
+                [void]$ItemsHost.Children.Add($cb)
+                [void]$checkBoxes.Add($cb)
+            }
+        }
+        if ($warnings.Count) { $msgText += ' ' + ($warnings -join ' ') }
+        $StatusText.Text = $msgText
+    } catch {
+        $StatusDot.Fill = (New-Object System.Windows.Media.BrushConverter).ConvertFromString('#FF453A')
+        $StatusText.Text = 'Ошибка проверки: ' + $_.Exception.Message
+    } finally {
+        $sw.Ps.Dispose()
+        $sw.Pool.Close()
+        $sw.Pool.Dispose()
     }
-}
+})
+
+$win.Add_ContentRendered({
+    if (-not $script:WinOpened) {
+        $script:WinOpened = $true
+        [LiquidWaterManager]::AnimateSurfaceOpen($WinGlassShell, 0.93, 14.0, 320)
+        try {
+            $pool = [RunspaceFactory]::CreateRunspacePool(1, 1)
+            $pool.Open()
+            $ps = [PowerShell]::Create()
+            $ps.RunspacePool = $pool
+            [void]$ps.AddScript({
+                param($helperCode, $appDir, $adm, $tList, $hList, $dList, $domList, $nrptComms, $hFile, $hPat)
+                $ErrorActionPreference = 'Stop'
+                . ([scriptblock]::Create($helperCode))
+                return (Invoke-ConflictScan $appDir $adm $tList $hList $dList $domList $nrptComms $hFile $hPat)
+            }).AddArgument($script:ScanHelperScript).AddArgument($AppPath).AddArgument([bool]$isAdmin).AddArgument($oldTasks).AddArgument($knownHelpers).AddArgument($knownModDirs).AddArgument($oldDomains).AddArgument($comments).AddArgument($hosts).AddArgument($blockPattern)
+            $handle = $ps.BeginInvoke()
+            $script:ScanWorker = @{ Ps = $ps; Pool = $pool; Handle = $handle }
+            $script:ScanTimer.Start()
+        } catch {
+            $ScanBusyBar.Visibility = 'Collapsed'
+            $StatusText.Text = 'Не удалось запустить фоновую проверку.'
+        }
+    }
+})
 
 $script:ModalYesAction = $null
 $script:ModalCloseAfter = $false
+$script:ClosingConflictWin = $false
 function Hide-ConflictsModal {
-    $ResultOverlay.Visibility = 'Collapsed'
+    if ($script:ClosingConflictWin) { return }
     $shouldClose = $script:ModalCloseAfter
     $script:ModalYesAction = $null
     $script:ModalCloseAfter = $false
-    if ($shouldClose) { $win.Close() }
+    if ($shouldClose) {
+        $script:ClosingConflictWin = $true
+        [LiquidWaterManager]::AnimateModalClose($ResultOverlay, [Action]{ [LiquidWaterManager]::AnimateWindowClose($WinGlassShell, $win) })
+    } else {
+        [LiquidWaterManager]::AnimateModalClose($ResultOverlay, $null)
+    }
 }
 function Show-ConflictsModal([string]$Title, [string]$Message, [bool]$IsWarn = $false, [scriptblock]$OnYes = $null, [bool]$CloseAfter = $false) {
     $ResultTitleText.Text = $Title
@@ -677,7 +820,7 @@ function Show-ConflictsModal([string]$Title, [string]$Message, [bool]$IsWarn = $
         $ResultYesBtn.Visibility = 'Collapsed'
         $ResultNoBtn.Visibility = 'Collapsed'
     }
-    $ResultOverlay.Visibility = 'Visible'
+    [LiquidWaterManager]::AnimateModalOpen($ResultOverlay, $ResultCardShell)
 }
 
 $ResultCloseBtn.Add_Click({ Hide-ConflictsModal })
@@ -687,7 +830,7 @@ $ResultYesBtn.Add_Click({
     $cb = $script:ModalYesAction
     $script:ModalYesAction = $null
     $script:ModalCloseAfter = $false
-    $ResultOverlay.Visibility = 'Collapsed'
+    [LiquidWaterManager]::AnimateModalClose($ResultOverlay, $null)
     if ($null -ne $cb) { & $cb }
 })
 
@@ -714,8 +857,11 @@ $DragSurface.Add_MouseLeftButtonDown({
     if (Test-InteractiveNode $_.OriginalSource) { return }
     try { $win.DragMove() } catch {}
 })
-$WinCloseBtn.Add_Click({ $win.Close() })
-$CloseFootBtn.Add_Click({ $win.Close() })
+$WinCloseBtn.Add_Click({ [LiquidWaterManager]::AnimateWindowClose($WinGlassShell, $win) })
+$CloseFootBtn.Add_Click({ [LiquidWaterManager]::AnimateWindowClose($WinGlassShell, $win) })
+$win.Add_Closing({
+    if ($null -ne $script:ScanTimer) { try { $script:ScanTimer.Stop() } catch {} }
+})
 
 $SelectAllBtn.Add_Click({
     for ($i = 0; $i -lt $checkBoxes.Count; $i++) {
@@ -730,9 +876,13 @@ $ElevateBtn.Add_Click({
     try {
         $argList = @('-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
         if ($AutoSelect) { $argList += '-AutoSelect' }
-        if (-not [string]::IsNullOrWhiteSpace($AppPath)) { $argList += @('-AppPath', "`"$AppPath`"") }
+        if (-not [string]::IsNullOrWhiteSpace($AppPath)) {
+            $trimApp = $AppPath.Trim().TrimEnd('\')
+            if (-not [string]::IsNullOrWhiteSpace($trimApp)) { $argList += @('-AppPath', "`"$trimApp`"") }
+        }
+        if (-not [string]::IsNullOrWhiteSpace($loadedDllPath) -and (Test-Path -LiteralPath $loadedDllPath)) { $argList += @('-EngineDll', "`"$loadedDllPath`"") }
         Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -Verb RunAs -WindowStyle Hidden
-        $win.Close()
+        [LiquidWaterManager]::AnimateWindowClose($WinGlassShell, $win)
     } catch {}
 })
 
