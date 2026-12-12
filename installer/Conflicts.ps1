@@ -323,6 +323,8 @@ $loadedDllPath = ''
 $glassLoaded = $false
 $testLoaded = {
     return (($null -ne ('LiquidGlassRenderer' -as [Type])) -and
+            ($null -ne ([LiquidGlassRenderer].GetField('PillBleed'))) -and
+            ($null -ne ([LiquidGlassRenderer].GetField('GlassBalance'))) -and
             ($null -ne ([LiquidGlassRenderer].GetMethod('LoadOrRenderConflictsTextures'))) -and
             ($null -ne ([LiquidWaterManager].GetMethod('AnimateWindowClose'))) -and
             ($null -ne ([LiquidWaterManager].GetMethod('DisposeWorkerAsync'))))
@@ -438,12 +440,12 @@ $statusDotColor = '#64D2FF'
         FontFamily="SF Pro Display, SF Pro Text, Segoe UI Variable Display, Segoe UI Variable Text, Inter, Segoe UI">
     <Window.Resources>
         <ControlTemplate x:Key="GlassButtonTemplate" TargetType="Button">
-            <Grid x:Name="BtnRoot" Background="Transparent" ClipToBounds="False">
-                <Border x:Name="BtnGlow" CornerRadius="21" Margin="2" Opacity="0" IsHitTestVisible="False" Background="#08FFFFFF" BorderBrush="#99FFFFFF" BorderThickness="2"/>
-                <Image x:Name="ImgNorm" Stretch="Fill" Source="{Binding Tag.Normal, RelativeSource={RelativeSource TemplatedParent}}"/>
-                <Image x:Name="ImgHov" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Hover, RelativeSource={RelativeSource TemplatedParent}}"/>
-                <Image x:Name="ImgPress" Stretch="Fill" Opacity="0" IsHitTestVisible="False" Source="{Binding Tag.Pressed, RelativeSource={RelativeSource TemplatedParent}}"/>
-                <Image x:Name="ImgWater" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="LowQuality"/>
+            <Grid x:Name="BtnRoot" Background="Transparent" ClipToBounds="False" UseLayoutRounding="False">
+                <Border x:Name="BtnGlow" CornerRadius="21" Margin="1" Opacity="0" IsHitTestVisible="False" Background="#06FFFFFF" BorderBrush="#48FFFFFF" BorderThickness="1"/>
+                <Image x:Name="ImgNorm" Margin="-8" Stretch="Fill" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality" Source="{Binding Tag.Normal, RelativeSource={RelativeSource TemplatedParent}}"/>
+                <Image x:Name="ImgHov" Margin="-8" Stretch="Fill" Opacity="0" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality" Source="{Binding Tag.Hover, RelativeSource={RelativeSource TemplatedParent}}"/>
+                <Image x:Name="ImgPress" Margin="-8" Stretch="Fill" Opacity="0" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality" Source="{Binding Tag.Pressed, RelativeSource={RelativeSource TemplatedParent}}"/>
+                <Image x:Name="ImgWater" Margin="-8" Stretch="Fill" Visibility="Collapsed" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="LowQuality"/>
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
             </Grid>
             <ControlTemplate.Triggers>
@@ -480,7 +482,7 @@ $statusDotColor = '#64D2FF'
                     </Trigger.ExitActions>
                 </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
-                    <Setter TargetName="BtnRoot" Property="Opacity" Value="0.45"/>
+                    <Setter TargetName="BtnRoot" Property="Opacity" Value="0.52"/>
                 </Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -600,14 +602,14 @@ $statusDotColor = '#64D2FF'
             </Style.Triggers>
         </Style>
     </Window.Resources>
-    <Grid x:Name="DragSurface" Width="$W" Height="$H" Background="Transparent" UseLayoutRounding="True" SnapsToDevicePixels="True">
-        <Grid x:Name="WinGlassShell" Opacity="0" RenderTransformOrigin="0.5,0.5">
+    <Grid x:Name="DragSurface" Width="$W" Height="$H" Background="Transparent" ClipToBounds="False" UseLayoutRounding="False" SnapsToDevicePixels="False">
+        <Grid x:Name="WinGlassShell" Opacity="0" ClipToBounds="False" RenderTransformOrigin="0.5,0.5">
         <Image x:Name="SceneImg" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
-        <Border Margin="18" CornerRadius="28" Background="Transparent">
-            <Grid>
-                <Grid Margin="38,40,38,38">
+        <Border Margin="18" CornerRadius="28" Background="Transparent" ClipToBounds="False">
+            <Grid ClipToBounds="False">
+                <Grid Margin="38,40,38,38" ClipToBounds="False">
                     <!-- Header -->
-                    <Grid VerticalAlignment="Top" Height="64">
+                    <Grid VerticalAlignment="Top" MinHeight="64" ClipToBounds="False">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
@@ -615,12 +617,12 @@ $statusDotColor = '#64D2FF'
                         <StackPanel Grid.Column="0" VerticalAlignment="Top">
                             <TextBlock Text="Поиск прошлых установленных патчеров на Antigravity" Foreground="#FFFFFFFF" FontSize="19" FontWeight="SemiBold"/>
                             <TextBlock Text="Отметьте только точно распознанные следы старых патчей. VPN-клиенты и неизвестные настройки не затрагиваются."
-                                       Foreground="#B3E2F1FF" FontSize="11.8" Margin="0,4,12,0" TextWrapping="Wrap"/>
+                                       Foreground="#D6E9FA" FontSize="12" Margin="0,4,14,0" TextWrapping="Wrap"/>
                         </StackPanel>
                         <Button Grid.Column="1" Width="36" Height="36" VerticalAlignment="Top" Cursor="Hand"
                                 x:Name="WinCloseBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0" ToolTip="Закрыть">
-                            <Path Width="10" Height="10" Stroke="#E6F2FF" StrokeThickness="1.6"
+                            <Path Width="10" Height="10" Stroke="#F2F8FF" StrokeThickness="1.65"
                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform"
                                   Data="M 1,1 L 9,9 M 9,1 L 1,9"/>
                         </Button>
@@ -632,7 +634,7 @@ $statusDotColor = '#64D2FF'
                             <StackPanel x:Name="ItemsHost"/>
                         </ScrollViewer>
                         <TextBlock x:Name="EmptyHint" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Text="Сторонние или старые патчеры не обнаружены" Foreground="#C8E0F8" FontSize="13.5"/>
+                                   Text="Сторонние или старые патчеры не обнаружены" Foreground="#DCEEFF" FontSize="13.5"/>
                     </Grid>
 
                     <!-- Status pill -->
@@ -644,7 +646,7 @@ $statusDotColor = '#64D2FF'
                             </Grid.RowDefinitions>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="$statusDotColor" Margin="0,1,10,0" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="StatusText" TextWrapping="Wrap" Foreground="#F5FFFFFF" FontSize="12"
+                                <TextBlock x:Name="StatusText" TextWrapping="Wrap" Foreground="#FFFFFFFF" FontSize="12.2"
                                            MaxWidth="612" MaxHeight="34" TextTrimming="CharacterEllipsis"
                                            ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                                            VerticalAlignment="Center"
@@ -657,7 +659,7 @@ $statusDotColor = '#64D2FF'
                     </Grid>
 
                     <!-- Action buttons -->
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Height="42" ClipToBounds="False">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" ClipToBounds="False">
                         <Button Width="166" Height="42" Cursor="Hand"
                                 x:Name="ApplyBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
@@ -666,68 +668,68 @@ $statusDotColor = '#64D2FF'
                         <Button Width="152" Height="42" Margin="10,0,0,0" Cursor="Hand"
                                 x:Name="SelectAllBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                            <TextBlock Text="Выбрать доступные" Foreground="#F0F7FF" FontSize="12.8" FontWeight="SemiBold"/>
+                            <TextBlock Text="Выбрать доступные" Foreground="#FFFFFFFF" FontSize="12.8" FontWeight="SemiBold"/>
                         </Button>
                         <Button Width="96" Height="42" Margin="10,0,0,0" Cursor="Hand"
                                 x:Name="CloseFootBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                            <TextBlock Text="Закрыть" Foreground="#F0F7FF" FontSize="13" FontWeight="SemiBold"/>
+                            <TextBlock Text="Закрыть" Foreground="#FFFFFFFF" FontSize="13" FontWeight="SemiBold"/>
                         </Button>
                         <Button Width="224" Height="42" Margin="10,0,0,0" Cursor="Hand" Visibility="$elevateVisibility"
                                 x:Name="ElevateBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                            <TextBlock Text="Перезапустить от администратора" Foreground="#F0F7FF" FontSize="12" FontWeight="SemiBold"/>
+                            <TextBlock Text="Перезапустить от администратора" Foreground="#FFFFFFFF" FontSize="12" FontWeight="SemiBold"/>
                         </Button>
                     </StackPanel>
                 </Grid>
 
                 <!-- iOS 27 Liquid Glass modal -->
-                <Grid x:Name="ResultOverlay" Visibility="Collapsed">
-                    <Border CornerRadius="28" Background="#B802050D"/>
-                    <Grid x:Name="ResultCardShell" Width="500" Height="290" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Grid x:Name="ResultOverlay" Visibility="Collapsed" ClipToBounds="False">
+                    <Border CornerRadius="28" Background="#9E030610"/>
+                    <Grid x:Name="ResultCardShell" Width="500" Height="290" HorizontalAlignment="Center" VerticalAlignment="Center" ClipToBounds="False">
                         <Image x:Name="ResultCardImg" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
-                        <Button Width="32" Height="32" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,16,0" Cursor="Hand"
+                        <Button Width="32" Height="32" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,20,20,0" Cursor="Hand"
                                 x:Name="ResultCloseBtn" Template="{StaticResource GlassButtonTemplate}"
                                 FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0" ToolTip="Закрыть">
-                            <Path Width="10" Height="10" Stroke="#E6F2FF" StrokeThickness="1.6"
+                            <Path Width="10" Height="10" Stroke="#F0F7FF" StrokeThickness="1.65"
                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform"
                                   Data="M 1,1 L 9,9 M 9,1 L 1,9"/>
                         </Button>
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="436" Margin="28,18,28,74">
-                            <Border x:Name="ResultIconBadge" Width="52" Height="52" CornerRadius="17" HorizontalAlignment="Center"
-                                    BorderThickness="1" BorderBrush="#99FFFFFF" Margin="0,0,0,14">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="432" Margin="32,12,32,84">
+                            <Border x:Name="ResultIconBadge" Width="48" Height="48" CornerRadius="15" HorizontalAlignment="Center"
+                                    BorderThickness="1" BorderBrush="#55FFFFFF" Margin="0,0,0,12">
                                 <Border.Background>
                                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                        <GradientStop Color="#E634C759" Offset="0"/>
-                                        <GradientStop Color="#E600C7BE" Offset="1"/>
+                                        <GradientStop Color="#F234C759" Offset="0"/>
+                                        <GradientStop Color="#F200C7BE" Offset="1"/>
                                     </LinearGradientBrush>
                                 </Border.Background>
-                                <TextBlock x:Name="ResultIconGlyph" Text="✓" Foreground="#FFFFFFFF" FontSize="24" FontWeight="Bold"
+                                <TextBlock x:Name="ResultIconGlyph" Text="✓" Foreground="#FFFFFFFF" FontSize="22" FontWeight="Bold"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <TextBlock x:Name="ResultTitleText" Text="Готово" Foreground="#FFFFFFFF"
                                        FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center"
                                        TextAlignment="Center"/>
                             <TextBlock x:Name="ResultMessageText" Text=""
-                                       Foreground="#DCF0FF" FontSize="12.8" LineHeight="18" TextWrapping="Wrap" TextAlignment="Center"
+                                       Foreground="#E2F0FC" FontSize="13" LineHeight="19" TextWrapping="Wrap" TextAlignment="Center"
                                        MaxHeight="94" TextTrimming="CharacterEllipsis"
-                                       Margin="0,10,0,0"/>
+                                       Margin="0,8,0,0"/>
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,22">
-                            <Button Width="208" Height="46" Cursor="Hand"
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,24" ClipToBounds="False">
+                            <Button Width="208" Height="44" Cursor="Hand"
                                     x:Name="ResultOkBtn" Template="{StaticResource GlassButtonTemplate}"
                                     FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
                                 <TextBlock Text="ОК" Foreground="#FFFFFFFF" FontSize="14.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Width="212" Height="46" Cursor="Hand" Visibility="Collapsed"
+                            <Button Width="212" Height="44" Cursor="Hand" Visibility="Collapsed"
                                     x:Name="ResultYesBtn" Template="{StaticResource GlassButtonTemplate}"
                                     FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
                                 <TextBlock Text="Удалить" Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"/>
                             </Button>
-                            <Button Width="168" Height="46" Margin="14,0,0,0" Cursor="Hand" Visibility="Collapsed"
+                            <Button Width="168" Height="44" Margin="14,0,0,0" Cursor="Hand" Visibility="Collapsed"
                                     x:Name="ResultNoBtn" Template="{StaticResource GlassButtonTemplate}"
                                     FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0">
-                                <TextBlock Text="Отмена" Foreground="#EBF4FF" FontSize="14" FontWeight="SemiBold"/>
+                                <TextBlock Text="Отмена" Foreground="#F2F8FF" FontSize="14" FontWeight="SemiBold"/>
                             </Button>
                         </StackPanel>
                     </Grid>

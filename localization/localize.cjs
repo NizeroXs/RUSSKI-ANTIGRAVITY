@@ -91,6 +91,15 @@ function build(bytes) {
             localLimitType: {'weekly limit':'недельного лимита','5-hour limit':'5-часового лимита','daily limit':'дневного лимита'},
             localLimitAccusative: {'weekly limit':'недельный лимит','5-hour limit':'5-часовой лимит','daily limit':'дневной лимит'},
             contextUnit240: {k:'тыс.',m:'млн',b:'млрд'},
+            noMatchNoun242: {
+                settings:'Нет настроек',sites:'Нет сайтов',plugins:'Нет плагинов',
+                customizations:'Нет настроек',automations:'Нет задач автоматизации',
+                connectors:'Нет подключений',tools:'Нет инструментов',skills:'Нет навыков',
+                rules:'Нет правил',workflows:'Нет сценариев',files:'Нет файлов',
+                items:'Нет элементов',commands:'Нет команд',flags:'Нет флагов',
+                hosts:'Нет хостов',models:'Нет моделей',conversations:'Нет диалогов',
+                projects:'Нет проектов',workspaces:'Нет рабочих областей',results:'Нет результатов',
+            },
             englishMonthGenitive240: {
                 jan:'янв.',january:'января',feb:'февр.',february:'февраля',mar:'мар.',march:'марта',
                 apr:'апр.',april:'апреля',may:'мая',jun:'июн.',june:'июня',jul:'июл.',july:'июля',
@@ -472,6 +481,17 @@ function build(bytes) {
             {id:'exceededRulesBudget242', pattern:'^(\\d+) rules? exceeded the rules budget and (?:was|were) demoted from full inline content to a file-path pointer\\.$', flags:'i', template:'Правил с превышением лимита: {1} — понижены до ссылки на файл.'},
             {id:'exceededCustomBudget242', pattern:'^(\\d+) items? in (.+?) exceeded the customization budget and (?:was|were) excluded from context\\.$', flags:'i', template:'Элементов с превышением лимита в {2}: {1} — исключены из контекста.'},
             {id:'allMcpExcluded242', pattern:'^All tools in this MCP server \\((.+) tokens\\) exceeded the customization budget and were excluded from context\\.$', flags:'i', template:'Все инструменты этого MCP-сервера ({1} токенов) превысили лимит настройки и исключены из контекста.'},
+            {id:'noSettingsMatch242', pattern:'^No settings match\\s*[“"](.+)[”"]\\.?$', flags:'i', template:'Нет настроек по запросу «{1}»'},
+            {id:'noSettingsMatchPlain242', pattern:'^No settings match\\s+([^“"].+)$', flags:'i', template:'Нет настроек по запросу «{1}»'},
+            {id:'noSitesMatch242', pattern:'^No sites match\\s*[“"](.+)[”"]\\.?$', flags:'i', template:'Нет сайтов по запросу «{1}».'},
+            {id:'noMessagesMatching242', pattern:'^No messages matching\\s*[“"](.+)[”"]\\.?$', flags:'i', template:'Нет сообщений по запросу «{1}»'},
+            {id:'noMatchingGeneric242', pattern:'^No (settings|sites|plugins|customizations|automations|connectors|tools|skills|rules|workflows|files|items|commands|flags|hosts|models|conversations|projects|workspaces|results) match(?:ing)?\\s*[“"](.+)[”"]\\.?$', flags:'i', template:'{1} по запросу «{2}»', replace:{1:'noMatchNoun242'}},
+            {id:'searchingLoadedMsgs242', pattern:'^Searching\\s+(\\d+)\\s+loaded\\s+messages?\\s*[—-]\\s*older history available$', flags:'i', template:'Поиск среди загруженных сообщений ({1}) — доступна более ранняя история'},
+            {id:'foundSubagents242', pattern:'^Found\\s+(\\d+)\\s+subagents?$', flags:'i', pluralGroup:1, templates:{one:'Найдено {1} субагент', few:'Найдено {1} субагента', many:'Найдено {1} субагентов', other:'Найдено {1} субагентов'}},
+            {id:'turnOfTurn242', pattern:'^(\\d+)\\s+of\\s+(\\d+)$', flags:'i', template:'{1} из {2}'},
+            {id:'turnNumber242', pattern:'^Turn\\s+(\\d+)$', flags:'i', template:'Шаг {1}'},
+            {id:'dotTurnsCount242', pattern:'^(.+?)\\s*[·•]\\s*(\\d+)\\s+turns?$', flags:'i', pluralGroup:2, templates:{one:'{1} · {2} шаг', few:'{1} · {2} шага', many:'{1} · {2} шагов', other:'{1} · {2} шагов'}},
+            {id:'turnsCount242', pattern:'^(\\d+)\\s+turns?$', flags:'i', pluralGroup:1, templates:{one:'{1} шаг', few:'{1} шага', many:'{1} шагов', other:'{1} шагов'}},
             ...(restBase.patterns || []),
         ],
         inlineMessages: [
@@ -581,7 +601,7 @@ for (const [k, v] of agText) {
     const automationEmpty = element.matches('[data-testid="sidecar-list-empty"] p, p[data-testid="sidecar-list-empty"]');
     const accountPlan = element.matches('div.font-medium');
     const contextUsage = element.matches('[data-testid="context-usage-panel"] span');
-    const genericSplit = !automationEmpty && !accountPlan && !contextUsage && element.matches('span, button');
+    const genericSplit = !automationEmpty && !accountPlan && !contextUsage && element.matches('span, button, [role="option"], p, div');
     if (!automationEmpty && !accountPlan && !contextUsage && !genericSplit) return null;
     const children = [...element.childNodes].filter(node => node.nodeType !== Node.COMMENT_NODE);
     if (children.length < 2 || children.some(node => node.nodeType !== Node.TEXT_NODE)) return null;
@@ -775,10 +795,36 @@ function agContextualStepPill(value, element) {
         Searched: 'Выполнен поиск',
         Exploring: 'Исследование',
         Explored: 'Исследовано',
+        Finding: 'Поиск',
+        Found: 'Найдено',
+        Checking: 'Проверка',
+        Checked: 'Проверено',
+        Creating: 'Создание',
+        Created: 'Создано',
+        Deleting: 'Удаление',
+        Deleted: 'Удалено',
+        Updating: 'Обновление',
+        Updated: 'Обновлено',
+        Opening: 'Открытие',
+        Opened: 'Открыто',
+        Viewing: 'Просмотр',
+        Viewed: 'Просмотрено',
+        Calling: 'Вызов',
+        Called: 'Вызвано',
+        Invoking: 'Запуск',
+        Invoked: 'Запущено',
     };
     if (Object.prototype.hasOwnProperty.call(exactMap, trimmed)) return exactMap[trimmed];
     if (agLookup(trimmed)) return null;
     let m;
+    if ((m = /^Found\\s+(\\d+)\\s+subagents?$/i.exec(trimmed))) {
+        const cat = agPluralSelector(Number(m[1]));
+        const noun = cat === 'one' ? 'субагент' : (cat === 'few' ? 'субагента' : 'субагентов');
+        return 'Найдено ' + m[1] + ' ' + noun;
+    }
+    if ((m = /^Found\\s+(\\d+\\s+.+)$/.exec(trimmed))) return 'Найдено ' + m[1];
+    if ((m = /^Found\\s+(.+)$/.exec(trimmed))) return 'Найдено: ' + m[1];
+    if ((m = /^Finding\\s+(.+)$/.exec(trimmed))) return 'Поиск: ' + m[1];
     if ((m = /^Reading\\s+(.+)$/.exec(trimmed))) return 'Чтение: ' + m[1];
     if ((m = /^Editing\\s+(.+)$/.exec(trimmed))) return 'Изменение: ' + m[1];
     if ((m = /^Listing\\s+(.+)$/.exec(trimmed))) return 'Список: ' + m[1];
@@ -798,16 +844,81 @@ function agContextualStepPill(value, element) {
     return null;
 }
 
+const agScheduleWeekdayShort = {
+    monday: 'Пн', 'понедельник': 'Пн',
+    tuesday: 'Вт', 'вторник': 'Вт',
+    wednesday: 'Ср', 'среда': 'Ср',
+    thursday: 'Чт', 'четверг': 'Чт',
+    friday: 'Пт', 'пятница': 'Пт',
+    saturday: 'Сб', 'суббота': 'Сб',
+    sunday: 'Вс', 'воскресенье': 'Вс',
+};
+
+function agContextualAutomationSchedule(value, element) {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (!element?.closest?.('[data-testid="automation-schedule-editor"], [data-testid^="schedule-time"], [data-testid^="schedule-day-of-month"], [data-testid="schedule-custom"]')) {
+        return null;
+    }
+    if (trimmed === 'on') return 'по';
+    if (trimmed === 'on the') return 'числа';
+    if (trimmed === 'at') return 'в';
+    let m;
+    if ((m = /^Keep:\\s*(.+)$/.exec(trimmed))) return 'Оставить: ' + m[1];
+    if ((m = /^(\\d+)(?:st|nd|rd|th)$/i.exec(trimmed))) return m[1] + '-го';
+    if ((m = /^(\\d{1,2}):(\\d{2})\\s*(AM|PM)$/i.exec(trimmed))) {
+        let hh = Number(m[1]) % 12;
+        if (m[3].toUpperCase() === 'PM') hh += 12;
+        return String(hh).padStart(2, '0') + ':' + m[2];
+    }
+    if (/^[MTWFS]$/i.test(trimmed)) {
+        const btn = element?.closest?.('button');
+        const aria = String(btn?.getAttribute?.('aria-label') || '').trim().toLowerCase();
+        if (agScheduleWeekdayShort[aria]) return agScheduleWeekdayShort[aria];
+    }
+    return null;
+}
+
+function agFormatAttachmentCount(nStr, kind) {
+    const n = Number(nStr);
+    const cat = Number.isFinite(n) ? agPluralSelector(n) : 'other';
+    if (kind === 'image') return nStr + (cat === 'one' ? ' вложенное изображение' : (cat === 'few' ? ' вложенных изображения' : ' вложенных изображений'));
+    if (kind === 'video') return nStr + (cat === 'one' ? ' видеовложение' : (cat === 'few' ? ' видеовложения' : ' видеовложений'));
+    return nStr + (cat === 'one' ? ' аудиовложение' : (cat === 'few' ? ' аудиовложения' : ' аудиовложений'));
+}
+
+function agContextualNavigatorCard(value, element) {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed || !element?.closest?.('[data-testid="conversation-navigator-card"], [data-testid="conversation-navigator-group-card"]')) {
+        return null;
+    }
+    let changed = false;
+    const replaced = trimmed.replace(/\\((\\d+)\\s+(image|video|audio)\\s+attachments?\\)/gi, (_, n, kind) => {
+        changed = true;
+        return '(' + agFormatAttachmentCount(n, kind.toLowerCase()) + ')';
+    });
+    if (changed) return replaced;
+    const exact = /^(\\d+)\\s+(image|video|audio)\\s+attachments?$/i.exec(trimmed);
+    if (exact) return agFormatAttachmentCount(exact[1], exact[2].toLowerCase());
+    return null;
+}
+
 function translateString(value, element) {
     const capacity = agContextualFreeCapacityLabel(value, element);
     if (capacity) return agSpliceLiteral(value, value.trim(), capacity);
     const contextNum = agContextualContextNumber(value, element);
     if (contextNum) return agSpliceLiteral(value, value.trim(), contextNum);
+    const sched = agContextualAutomationSchedule(value, element);
+    if (sched) return agSpliceLiteral(value, value.trim(), sched);
+    const navCard = agContextualNavigatorCard(value, element);
+    if (navCard) return agSpliceLiteral(value, value.trim(), navCard);
     const stepPill = agContextualStepPill(value, element);
     if (stepPill) return agSpliceLiteral(value, value.trim(), stepPill);
     const localized = agContextualModelLabel(value, element);
     if (localized) return agSpliceLiteral(value, value.trim(), localized);`);
-    engine = replaceAnchor(engine, '    if (!trimmed || !hasTranslation(trimmed)) {', `    if (agContextualFreeCapacityLabel(trimmed, parent) || agContextualContextNumber(trimmed, parent) || agContextualModelLabel(trimmed, parent)) return true;
+    engine = replaceAnchor(engine, '    if (!trimmed || !hasTranslation(trimmed)) {', `    if (agContextualFreeCapacityLabel(trimmed, parent) || agContextualContextNumber(trimmed, parent) || agContextualAutomationSchedule(trimmed, parent) || agContextualNavigatorCard(trimmed, parent) || agContextualModelLabel(trimmed, parent)) return true;
     if (!trimmed || !(agContextualStepPill(trimmed, parent) || hasTranslation(agNormalizeInline(trimmed)) || agLookupMetadata(agNormalizeInline(trimmed), parent))) {`);
     engine = replaceAnchor(engine, 'translateString(current);', 'translateString(current, element);');
     engine = replaceAnchor(engine, '    const element = root;', `    const element = root;
@@ -824,8 +935,9 @@ function translateString(value, element) {
     if (trimmed === 'From settings' && parent.closest('[data-testid="permissions-default-tag"]')) return true;
     if (parent.matches('[data-testid="image-gen-delight-msg-tag"]') && /^image-generator$/i.test(trimmed)) return true;
     if (/^(?:Message|Error) from .*\\($/i.test(trimmed) && node.nextSibling?.nodeType === 1 && node.nextSibling.matches('[data-testid="image-gen-delight-msg-tag"]')) return true;
-    if (/^(?:Reading|Editing|Listing|Searching|Running)\\s*$/i.test(trimmed) && node.nextSibling?.nodeType === 1 && node.nextSibling.matches('[data-slot]') && parent.closest(agStepActionContextSelector)) return true;
+    if (/^(?:Reading|Read|Editing|Edited|Listing|Listed|Searching|Searched|Running|Ran|Exploring|Explored|Finding|Found|Checking|Checked|Creating|Created|Deleting|Deleted|Updating|Updated|Opening|Opened|Viewing|Viewed|Calling|Called|Invoking|Invoked)\\s*$/i.test(trimmed) && node.nextSibling?.nodeType === 1 && parent.closest(agStepActionContextSelector)) return true;
     return !isSentenceFragment(node);`);
+    engine = replaceAnchor(engine, `                if (mutation.removedNodes.length) {\n                    agTranslateInlineAncestors(mutation.target);\n                }`, `                if (mutation.removedNodes.length) {\n                    agTranslateInlineAncestors(mutation.target);\n                    translateNode(mutation.target);\n                }`);
     // Replace LOCALE_DATA_PLACEHOLDER LAST so dictionary text can never collide with code anchors
     engine = replaceAnchor(engine, 'LOCALE_DATA_PLACEHOLDER', JSON.stringify(locale));
 

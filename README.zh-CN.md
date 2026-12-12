@@ -23,13 +23,13 @@
 
 <div align="center">
 
-<h1>RUSSKI ANTIGRAVITY</h1>
+<h1>Russki Antigravity</h1>
 
 <p><strong>Antigravity 俄语本地化 + Google 账号地区限制绕过补丁（一体化安装包）</strong></p>
 
 <p>
   <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
-    <img src="https://img.shields.io/badge/下载-RUSSKI_ANTIGRAVITY_v2.40.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download RUSSKI ANTIGRAVITY">
+    <img src="https://img.shields.io/badge/下载-Russki_Antigravity_v2.40.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
   </a>
   <img src="https://img.shields.io/badge/Antigravity-2.40.0-1C2838?style=for-the-badge" alt="Antigravity 2.40.0">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">

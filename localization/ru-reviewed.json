@@ -3405,5 +3405,16 @@
   "Sign-in didn't finish": "Вход не завершён",
   "Reading": "Чтение",
   "Listing": "Список",
-  "Listed": "Получен список"
+  "Listed": "Получен список",
+  "Found": "Найдено",
+  "No files found": "Файлы не найдены",
+  "No matches found": "Совпадения не найдены",
+  "No active browser tab found": "Активная вкладка браузера не найдена",
+  "No hosts in ": "Нет хостов в ",
+  "No cookies found for ": "Файлы cookie не найдены для ",
+  "1 image attachment": "1 вложенное изображение",
+  "1 video attachment": "1 видеовложение",
+  "1 audio attachment": "1 аудиовложение",
+  "on the": "числа",
+  "Keep: ": "Оставить: "
 }

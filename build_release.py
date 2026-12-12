@@ -89,17 +89,15 @@ def copy_with_crlf(src, dst, *, bom=False):
 
 def build_windows(arch, node_exe, staging):
     win_readme = (
-        'RUSSKI ANTIGRAVITY — ПРОЧИТАЙ МЕНЯ!\n\n'
-        'ЕДИНЫЙ КОМПЛЕКТ: РУСИФИКАТОР + ПАТЧЕР НА ОБХОД РЕГИОНА АССОЦИАЦИИ GOOGLE-АККАУНТА\n\n'
-        '1. ЗАКРОЙ ANTIGRAVITY!\n'
-        '2. ПОЛНОСТЬЮ РАСПАКУЙ ZIP-АРХИВ В ОТДЕЛЬНУЮ ПАПКУ!\n'
-        '3. ДВАЖДЫ НАЖМИ «УСТАНОВИТЬ.VBS»!\n'
-        '   (ПУТЬ К ANTIGRAVITY ОПРЕДЕЛЯЕТСЯ АВТОМАТИЧЕСКИ)\n'
-        '4. НАЖМИ «УСТАНОВИТЬ» И ДОЖДИСЬ СООБЩЕНИЯ «ГОТОВО»!\n\n'
-        'ЧТОБЫ ВЕРНУТЬ ОРИГИНАЛ, ЗАПУСТИ «УСТАНОВИТЬ.VBS» СНОВА И НАЖМИ «ВОССТАНОВИТЬ»!\n'
-        f'ЭТОТ КОМПЛЕКТ ПРЕДНАЗНАЧЕН ДЛЯ ANTIGRAVITY {VERSION} И WINDOWS 10 И 11 {arch.upper()}!\n\n'
-        'ДЛЯ ПОЛЬЗОВАТЕЛЕЙ ИЗ РОССИИ И БЕЛАРУСИ ОБЫЧНО НУЖЕН РАБОЧИЙ VPN!\n'
-        'УСПЕШНЫЙ ВХОД ЗАВИСИТ ОТ GOOGLE И НЕ ГАРАНТИРОВАН!\n'
+        'Russki Antigravity — ПРОЧИТАЙ МЕНЯ!\n\n'
+        'Единый комплект: русификатор + патчер на обход региона ассоциации Google-аккаунта\n\n'
+        '1. Полностью распакуйте ZIP-архив в отдельную папку.\n'
+        '2. Дважды нажмите «УСТАНОВИТЬ.vbs» (путь к Antigravity определяется автоматически).\n'
+        '3. Нажмите «Установить» (если Antigravity открыт, установщик предложит закрыть его автоматически) и дождитесь сообщения «Готово».\n\n'
+        'Чтобы вернуть оригинал, запустите «УСТАНОВИТЬ.vbs» снова и нажмите «Восстановить».\n'
+        f'Этот комплект предназначен для Antigravity {VERSION} и Windows 10 / 11 ({arch.upper()}).\n\n'
+        'Для пользователей из России и Беларуси обычно нужен рабочий VPN.\n'
+        'Успешный вход зависит от Google и не гарантирован.\n'
     )
     wallpaper = ROOT / 'assets' / 'oled-planet.jpg'
     if not wallpaper.is_file():
@@ -128,7 +126,7 @@ def build_windows(arch, node_exe, staging):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Сборка Windows-комплекта RUSSKI ANTIGRAVITY.')
+    parser = argparse.ArgumentParser(description='Сборка Windows-комплекта Russki Antigravity.')
     parser.add_argument('--arch', choices=('x64', 'arm64', 'all'), default='all')
     parser.add_argument('--node-x64', help='Путь к Node.js Windows x64 24.21.0')
     parser.add_argument('--node-arm64', help='Путь к Node.js Windows ARM64 24.21.0')

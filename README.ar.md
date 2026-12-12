@@ -23,13 +23,13 @@
 
 <div align="center" dir="rtl">
 
-<h1>RUSSKI ANTIGRAVITY</h1>
+<h1>Russki Antigravity</h1>
 
 <p><strong>المعرّب الروسي + أداة تجاوز القيود الإقليمية لحساب Google في Antigravity</strong></p>
 
 <p>
   <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
-    <img src="https://img.shields.io/badge/تنزيل-RUSSKI_ANTIGRAVITY_v2.40.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download RUSSKI ANTIGRAVITY">
+    <img src="https://img.shields.io/badge/تنزيل-Russki_Antigravity_v2.40.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
   </a>
   <img src="https://img.shields.io/badge/Antigravity-2.40.0-1C2838?style=for-the-badge" alt="Antigravity 2.40.0">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
