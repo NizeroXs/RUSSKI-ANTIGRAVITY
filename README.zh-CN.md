@@ -29,9 +29,9 @@
 
 <p>
   <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
-    <img src="https://img.shields.io/badge/下载-Russki_Antigravity_v2.40.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
+    <img src="https://img.shields.io/badge/下载-Russki_Antigravity_v2.41.1-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
   </a>
-  <img src="https://img.shields.io/badge/Antigravity-2.40.0-1C2838?style=for-the-badge" alt="Antigravity 2.40.0">
+  <img src="https://img.shields.io/badge/Antigravity-2.41.1-1C2838?style=for-the-badge" alt="Antigravity 2.41.1">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
   <img src="https://img.shields.io/badge/UI-iOS_27_Liquid_Glass-28A7FF?style=for-the-badge" alt="iOS 27 Liquid Glass UI">
 </p>
@@ -51,7 +51,7 @@
 
 </div>
 
-适用于 **Windows 10 和 Windows 11（x64）** 上的 **Antigravity App 2.40.0** 一体化包：一键同时安装 **Google 账号地区关联绕过补丁** 与 **完整俄语界面翻译**。
+适用于 **Windows 10 和 Windows 11（x64）** 上的 **Antigravity App 2.41.1** 一体化包：一键同时安装 **Google 账号地区关联绕过补丁** 与 **完整俄语界面翻译**。
 
 安装程序采用 **iOS 27 Liquid Glass** 折射液态玻璃设计、OLED 星球背景与物理水波纹动画。启动时**自动识别** Antigravity 路径，若后台正在运行可一键自动关闭进程，并内置旧补丁清理工具（**«Старые патчи»**）。
 
@@ -70,11 +70,11 @@
 
 | 系统 | 一体化压缩包（地区补丁 + 俄语本地化） | 包含内容 |
 | --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip` | 地区绕过补丁 + Antigravity 俄语界面 |
+| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip` | 地区绕过补丁 + Antigravity 俄语界面 |
 
 ## ⚡ 安装步骤
 
-1. 打开 [最新发布页面](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest)，下载 **`RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip`**。
+1. 打开 [最新发布页面](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest)，下载 **`RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip`**。
 2. **完整解压 ZIP 压缩包**到独立文件夹（右键 ZIP → **全部解压缩**，请勿直接在压缩包内运行）。
 3. 运行解压目录中的 **`УСТАНОВИТЬ.vbs`**，程序会自动识别 Antigravity 安装路径（若应用在后台运行会提示一键关闭）。
 4. 点击 **«Установить»** 并等待 **«Готово»** 提示。

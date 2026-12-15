@@ -29,9 +29,9 @@
 
 <p>
   <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
-    <img src="https://img.shields.io/badge/Спампаваць-Russki_Antigravity_v2.40.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
+    <img src="https://img.shields.io/badge/Спампаваць-Russki_Antigravity_v2.41.1-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
   </a>
-  <img src="https://img.shields.io/badge/Antigravity-2.40.0-1C2838?style=for-the-badge" alt="Antigravity 2.40.0">
+  <img src="https://img.shields.io/badge/Antigravity-2.41.1-1C2838?style=for-the-badge" alt="Antigravity 2.41.1">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
   <img src="https://img.shields.io/badge/UI-iOS_27_Liquid_Glass-28A7FF?style=for-the-badge" alt="iOS 27 Liquid Glass UI">
 </p>
@@ -51,7 +51,7 @@
 
 </div>
 
-Адзіны камплект для **Antigravity App 2.40.0** на **Windows 10 і Windows 11 (x64)**: усталёўвае **рэгіянальны патч абыходу абмежаванняў Google-акаўнта** і **поўную рускую лакалізацыю інтэрфейсу** ў адзін клік.
+Адзіны камплект для **Antigravity App 2.41.1** на **Windows 10 і Windows 11 (x64)**: усталёўвае **рэгіянальны патч абыходу абмежаванняў Google-акаўнта** і **поўную рускую лакалізацыю інтэрфейсу** ў адзін клік.
 
 Усталёўшчык аформлены ў стылі **iOS 27 Liquid Glass** на OLED-фоне з планетай, воднымі хвалямі і спружыннымі анімацыямі. Шлях да Antigravity вызначаецца **цалкам аўтаматычна**, запушчаныя працэсы закрываюцца ў адзін клік, а для слядоў старых патчаў убудаваны асобны ачышчальнік (**«Старые патчи»**).
 
@@ -70,11 +70,11 @@ VPN для Gemini, NotebookLM і Antigravity. Сэрвіс прапануе бе
 
 | Сістэма | Адзіны архіў (Патчар + Русіфікатар) | Склад |
 | --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip` | Патч рэгіёна Google-акаўнта + рускі інтэрфейс Antigravity |
+| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip` | Патч рэгіёна Google-акаўнта + рускі інтэрфейс Antigravity |
 
 ## ⚡ Усталяванне
 
-1. Адкрыйце [старонку апошняга рэлізу](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) і спампуйце **`RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip`**.
+1. Адкрыйце [старонку апошняга рэлізу](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) і спампуйце **`RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip`**.
 2. **Цалкам распакуйце ZIP-архіў** у асобную папку (правая кнопка па ZIP → **«Выняць усё»**).
 3. Адкрыйце распакаваную папку і запусціце **`УСТАНОВИТЬ.vbs`** — шлях да Antigravity вызначыцца аўтаматычна, а калі праграма працуе ў фоне, з'явіцца прапанова закрыць яе аўтаматычна.
 4. Націсніце **«Установить»** і дачакайцеся паведамлення **«Готово»**.

@@ -29,9 +29,9 @@
 
 <p>
   <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
-    <img src="https://img.shields.io/badge/دانلود-Russki_Antigravity_v2.40.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
+    <img src="https://img.shields.io/badge/دانلود-Russki_Antigravity_v2.41.1-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
   </a>
-  <img src="https://img.shields.io/badge/Antigravity-2.40.0-1C2838?style=for-the-badge" alt="Antigravity 2.40.0">
+  <img src="https://img.shields.io/badge/Antigravity-2.41.1-1C2838?style=for-the-badge" alt="Antigravity 2.41.1">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
   <img src="https://img.shields.io/badge/UI-iOS_27_Liquid_Glass-28A7FF?style=for-the-badge" alt="iOS 27 Liquid Glass UI">
 </p>
@@ -53,7 +53,7 @@
 
 <div dir="rtl">
 
-بستهٔ یکپارچه برای **Antigravity App 2.40.0** روی **Windows 10 و Windows 11 (x64)**: با یک کلیک هم **وصلهٔ دور زدن محدودیت منطقه‌ای حساب Google** و هم **ترجمهٔ کامل روسی رابط کاربری** را نصب می‌کند.
+بستهٔ یکپارچه برای **Antigravity App 2.41.1** روی **Windows 10 و Windows 11 (x64)**: با یک کلیک هم **وصلهٔ دور زدن محدودیت منطقه‌ای حساب Google** و هم **ترجمهٔ کامل روسی رابط کاربری** را نصب می‌کند.
 
 نصب‌کننده با طراحی شفاف **iOS 27 Liquid Glass** روی پس‌زمینهٔ OLED سیاره، امواج تعاملی آب و انیمیشن‌های فنری ساخته شده است، مسیر Antigravity را **به‌طور خودکار** تشخیص می‌دهد، در صورت باز بودن برنامه پردازش‌های آن را با یک کلیک می‌بندد و ابزار پاک‌سازی وصله‌های قدیمی (**«Старые патчи»**) را نیز در خود دارد.
 
@@ -72,11 +72,11 @@ VPN برای Gemini، NotebookLM و Antigravity. این سرویس فهرست س
 
 | سیستم | بایگانی یکپارچه (وصله + ترجمهٔ روسی) | محتوا |
 | --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip` | وصلهٔ منطقهٔ حساب Google + رابط روسی Antigravity |
+| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip` | وصلهٔ منطقهٔ حساب Google + رابط روسی Antigravity |
 
 ## ⚡ نصب
 
-1. [صفحهٔ آخرین انتشار](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) را باز کنید و **`RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip`** را دانلود کنید.
+1. [صفحهٔ آخرین انتشار](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) را باز کنید و **`RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip`** را دانلود کنید.
 2. **بایگانی ZIP را به‌طور کامل** در یک پوشهٔ جداگانه استخراج کنید (راست‌کلیک ← **Extract All**؛ فایل‌ها را مستقیماً از داخل آرشیو اجرا نکنید).
 3. از پوشهٔ استخراج‌شده فایل **`УСТАНОВИТЬ.vbs`** را اجرا کنید (مسیر Antigravity خودکار پیدا می‌شود و در صورت باز بودن، گزینهٔ بستن خودکار نمایش داده می‌شود).
 4. روی **«Установить»** کلیک کرده و منتظر پیام **«Готово»** بمانید.

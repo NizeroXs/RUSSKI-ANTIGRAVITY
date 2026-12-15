@@ -19,8 +19,9 @@ const nativeFiles = /^dist\/(?:main|tray|ipcHandlers|updater|loadingOverlay|prov
 const readJson = name => JSON.parse(fs.readFileSync(path.join(__dirname, name), 'utf8'));
 
 function replaceAnchor(source, needle, replacement, expected = 1) {
-    if (source.split(needle).length - 1 !== expected) throw new Error(`Unexpected anchor count: ${needle}`);
-    return source.split(needle).join(replacement);
+    const parts = source.split(needle);
+    if (parts.length - 1 !== expected) throw new Error(`Unexpected anchor count: ${needle}`);
+    return parts.join(replacement);
 }
 
 function replaceAnchors(source, pairs) {
@@ -301,7 +302,7 @@ function build(bytes) {
             {id:'showMoreCount240', pattern:'^Show\\s+(\\d+)\\s+more$', flags:'i', template:'Показать ещё {1}'},
             {id:'seeMoreCount240', pattern:'^See\\s+(\\d+)\\s+more$', flags:'i', template:'Показать ещё {1}'},
             {id:'showAllHidden240', pattern:'^Show all\\s+\\((\\d+)\\s+hidden\\)$', flags:'i', template:'Показать все (скрыто: {1})'},
-            {id:'showMoreSubagents240', pattern:'^Show\\s+(\\d+)\\s+more\\s+subagents?$', flags:'i', template:'Показать ещё субагентов: {1}'},
+            {id:'showMoreSubagents240', pattern:'^Show\\s+(\\d+)\\s+more\\s+subagents?$', flags:'i', pluralGroup:1, templates:{one:'Показать ещё {1} субагента', few:'Показать ещё {1} субагентов', many:'Показать ещё {1} субагентов', other:'Показать ещё {1} субагентов'}},
             {id:'showingFirstRefs240', pattern:'^Showing first\\s+(\\d+)\\s+references$', flags:'i', template:'Показаны первые {1} упоминаний'},
             {id:'maxAttachments240', pattern:'^Maximum\\s+(\\d+)\\s+attachments reached$', flags:'i', template:'Достигнут лимит вложений: {1}'},
             {id:'voiceSpeed240', pattern:'^Voice Speed,\\s*([\\d.]+)x$', flags:'i', template:'Скорость речи: {1}x'},
@@ -341,6 +342,17 @@ function build(bytes) {
             {id:'quotaBaselineRefresh240', pattern:"^Your plan's baseline quota will refresh on (.+?)\\.(.*)$", flags:'i', template:'Базовая квота вашего тарифа обновится {1}.{2}', replace:{2:'quotaTail240'}},
             {id:'quotaResetModel240', pattern:'^Your quota for (.+?) will reset on (.+?)\\.\\s*Switch to another available model to continue\\.$', flags:'i', template:'Квота для {1} сбросится {2}. Переключитесь на другую доступную модель, чтобы продолжить.', replace:{1:'quotaModelAndThis240'}},
             {id:'quotaReachedModel240', pattern:'^Your quota for (.+?) has been reached\\.\\s*Switch to another available model to continue\\.$', flags:'i', template:'Квота для {1} исчерпана. Переключитесь на другую доступную модель, чтобы продолжить.', replace:{1:'quotaModelAndThis240'}},
+            {id:'planChanged', pattern:'^You are now on (.+)$', template:'Ваш новый тариф — {1}'},
+            {id:'organizationBlockedItem', pattern:'^(.+?) blocked by organization policy$', template:'Политика организации блокирует «{1}»'},
+            {id:'pluginServerDomainBlocked', pattern:'^Server domain is not allowed for this plugin\\. Allowed domains: (.+)\\.$', template:'Этот домен недоступен для плагина. Разрешённые домены: {1}.'},
+            {id:'pluginsEnvironmentOffline', pattern:'^Plugins environment: (.+) \\(Offline\\)$', template:'Окружение плагинов: {1} (нет подключения)'},
+            {id:'pluginsEnvironment', pattern:'^Plugins environment: (.+)$', template:'Окружение плагинов: {1}'},
+            {id:'pluginManagingItem', pattern:'^Managed by plugin (.+)$', template:'Управляется плагином «{1}»'},
+            {id:'importedIntoAntigravity', pattern:'^Imported (\\d+) items? into Antigravity\\.$', template:'Импортировано в Antigravity: {1}.'},
+            {id:'folderUploadLimit', pattern:'^The folder "(.+?)" exceeds the (\\d+) file upload limit\\.$', template:'В папке «{1}» больше файлов, чем можно загрузить. Лимит: {2}.'},
+            {id:'commitFileChanges', pattern:'^Commit (\\d+) file changes?$', template:'Сохранить изменения в коммите ({1})'},
+            {id:'zoomAppFinalResult', pattern:'^Zoom final result of (.+)$', template:'Увеличить итоговый результат в «{1}»'},
+            {id:'mcpServerRefreshError', pattern:'^Error refreshing MCP servers: (.+)$', template:'Не удалось обновить список MCP-серверов: {1}'},
             {id:'sortFilterConvs241', pattern:'^Sort and filter conversations \\((\\d+) active\\)$', flags:'i', template:'Сортировка и фильтры диалогов (активно: {1})'},
             {id:'rewindBefore241', pattern:'^Rewind to before (.+)$', flags:'i', template:'Откатить до: {1}'},
             {id:'sourceNumber241', pattern:'^Source (\\d+)$', flags:'i', template:'Источник {1}'},
@@ -711,7 +723,8 @@ function localMenuLabelMatches(label, original) {
     for (const [name, original] of archive.packed) {
         if (!nativeFiles.test(name)) continue;
         const moduleName = path.basename(name, '.js');
-        const result = patchVisibleLiterals(original.data.toString('utf8'), moduleName, translate);
+        const originalSource = original.data.toString('utf8');
+        const result = patchVisibleLiterals(originalSource, moduleName, translate);
         let source = result.source;
         if (moduleName === 'main') {
             const anchor = 'const electron_1 = require("electron");';
@@ -725,17 +738,18 @@ function localMenuLabelMatches(label, original) {
         }
         if (moduleName === 'tray') {
             const helperStart = source.indexOf('function formatRunningAgentsLabel(count) {');
-            const helperEnd = source.indexOf('\n/**\n * Creates a system tray icon', helperStart);
+            const helperEnd = source.indexOf('\nfunction formatTrayToolTip(', helperStart);
             if (helperStart < 0 || helperEnd < 0 || source.indexOf('function formatRunningAgentsLabel(count) {', helperStart + 1) >= 0) {
                 throw new Error('Native tray label helper changed');
             }
             const helper = source.slice(helperStart, helperEnd).trimEnd();
             if (!helper.endsWith('\n}')) throw new Error('Native tray label helper boundary changed');
             const russianHelper = [
+                'const localTrayPluralRules = new Intl.PluralRules("ru");',
                 'function formatRunningAgentsLabel(count) {',
                 "    if (count <= 0) return 'Нет активных агентов';",
                 "    const forms = {one:'активный агент',few:'активных агента',many:'активных агентов',other:'активных агентов'};",
-                "    return `${count} ${forms[new Intl.PluralRules('ru').select(count)]}`;",
+                "    return `${count} ${forms[localTrayPluralRules.select(count)]}`;",
                 '}',
             ].join('\n');
             source = source.slice(0, helperStart) + russianHelper + source.slice(helperEnd);
@@ -934,6 +948,8 @@ function localMenuLabelMatches(label, original) {
                 ['message: `${name} can\'t be the SSH config file`,', 'message: `Файл «${name}» нельзя использовать как конфигурацию SSH`,'],
                 ["'Sign-in failed'", JSON.stringify(translate('Sign-in failed')), 2],
                 ['message: `Stop the Antigravity server on ${entry.label}?`,', 'message: `Остановить сервер Antigravity на ${entry.label}?`,'],
+                ['detail: `Could not load ${label} (${errorDescription || errorCode}).`,', 'detail: `Не удалось загрузить ${label} (${errorDescription || errorCode}).`,'],
+                ['detail: `The window stopped unexpectedly (${reason}).`,', 'detail: `Окно неожиданно закрылось (${reason}).`,'],
                 ['message: `Not connected to ${label}`,', 'message: `Нет подключения к ${label}`,'],
                 ['message: `Allow ${label} to use your microphone?`,', 'message: `Разрешить хосту ${label} использовать ваш микрофон?`,'],
                 ['detail: `The page in this window comes from ${label}. If you allow it, that ` +', 'detail: `Страница в этом окне загружена с ${label}. Если вы разрешите, этот ` +'],
@@ -973,7 +989,7 @@ function localMenuLabelMatches(label, original) {
                  `return page(${JSON.stringify(translate("Sign-in didn't finish"))}, \`Antigravity на \${host} не удалось завершить вход (HTTP \${status}). \` +`],
             ]);
         }
-        if (source !== original.data.toString('utf8')) put(name, source);
+        if (source !== originalSource) put(name, source);
     }
     return {image:repack(archive, changes), keyCount:dictionary.size, files:[...changes.keys()]};
 }

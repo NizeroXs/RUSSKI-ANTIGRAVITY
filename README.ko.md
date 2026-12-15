@@ -29,9 +29,9 @@
 
 <p>
   <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
-    <img src="https://img.shields.io/badge/다운로드-Russki_Antigravity_v2.40.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
+    <img src="https://img.shields.io/badge/다운로드-Russki_Antigravity_v2.41.1-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
   </a>
-  <img src="https://img.shields.io/badge/Antigravity-2.40.0-1C2838?style=for-the-badge" alt="Antigravity 2.40.0">
+  <img src="https://img.shields.io/badge/Antigravity-2.41.1-1C2838?style=for-the-badge" alt="Antigravity 2.41.1">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
   <img src="https://img.shields.io/badge/UI-iOS_27_Liquid_Glass-28A7FF?style=for-the-badge" alt="iOS 27 Liquid Glass UI">
 </p>
@@ -51,7 +51,7 @@
 
 </div>
 
-**Windows 10 및 Windows 11 (x64)**용 **Antigravity App 2.40.0** 통합 올인원 패키지입니다. 한 번의 클릭으로 **Google 계정 지역 제한 우회 패치**와 **완전한 러시아어 UI 번역**을 동시에 설치합니다.
+**Windows 10 및 Windows 11 (x64)**용 **Antigravity App 2.41.1** 통합 올인원 패키지입니다. 한 번의 클릭으로 **Google 계정 지역 제한 우회 패치**와 **완전한 러시아어 UI 번역**을 동시에 설치합니다.
 
 OLED 행성 배경 위에 **iOS 27 Liquid Glass** 광학 셰이더, 물리적 물결 효과, 스프링 애니메이션을 적용했습니다. 시작 시 Antigravity 경로를 **완전 자동으로 감지**하며, 실행 중인 프로세스 자동 종료 및 구형 패치 정리기(**«Старые патчи»**)를 기본 내장합니다.
 
@@ -70,11 +70,11 @@ Gemini, NotebookLM 및 Antigravity용 VPN입니다. 허용 목록(allowlist)과 
 
 | 시스템 | 통합 패키지 (패처 + 러시아어 번역) | 구성 |
 | --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip` | Google 계정 지역 패치 + 러시아어 Antigravity UI |
+| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip` | Google 계정 지역 패치 + 러시아어 Antigravity UI |
 
 ## ⚡ 설치 방법
 
-1. [최신 릴리스 페이지](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest)에서 **`RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip`**을 다운로드합니다.
+1. [최신 릴리스 페이지](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest)에서 **`RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip`**을 다운로드합니다.
 2. **ZIP 압축 파일을 별도 폴더에 완전히 압축 해제**합니다(모두 추출 — 압축 파일 내부에서 직접 실행하지 마세요).
 3. 압축 해제 폴더에서 **`УСТАНОВИТЬ.vbs`**를 실행합니다. Antigravity 경로가 자동으로 탐지되며, 백그라운드 실행 중이면 자동 종료를 제안합니다.
 4. **«Установить»**를 누르고 **«Готово»** 메시지를 기다립니다.

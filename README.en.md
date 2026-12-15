@@ -29,9 +29,9 @@
 
 <p>
   <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
-    <img src="https://img.shields.io/badge/Download-Russki_Antigravity_v2.40.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
+    <img src="https://img.shields.io/badge/Download-Russki_Antigravity_v2.41.1-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
   </a>
-  <img src="https://img.shields.io/badge/Antigravity-2.40.0-1C2838?style=for-the-badge" alt="Antigravity 2.40.0">
+  <img src="https://img.shields.io/badge/Antigravity-2.41.1-1C2838?style=for-the-badge" alt="Antigravity 2.41.1">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
   <img src="https://img.shields.io/badge/UI-iOS_27_Liquid_Glass-28A7FF?style=for-the-badge" alt="iOS 27 Liquid Glass UI">
 </p>
@@ -51,7 +51,7 @@
 
 </div>
 
-All-in-one kit for **Antigravity App 2.40.0** on **Windows 10 and Windows 11 (x64)**: installs both the **Google account region bypass patch** and the **full Russian UI translation** in a single step.
+All-in-one kit for **Antigravity App 2.41.1** on **Windows 10 and Windows 11 (x64)**: installs both the **Google account region bypass patch** and the **full Russian UI translation** in a single step.
 
 The installer features a refractive **iOS 27 Liquid Glass** interface over an OLED planet backdrop with interactive water ripples and spring animations. It **automatically detects** Antigravity's path on startup, offers one-click termination of background Antigravity processes before patching, and includes a built-in cleaner (**«Старые патчи»**) for traces of older patchers.
 
@@ -70,11 +70,11 @@ Releases now provide **one unified archive** combining the region bypass patcher
 
 | System | Unified Package (Patcher + Russian Translation) | Contents |
 | --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip` | Google account region bypass patch + Russian Antigravity UI |
+| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip` | Google account region bypass patch + Russian Antigravity UI |
 
 ## ⚡ Installation
 
-1. Open the [latest release page](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) and download **`RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip`**.
+1. Open the [latest release page](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) and download **`RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip`**.
 2. **Fully extract the ZIP archive** into a separate folder (right-click ZIP → **Extract All**; do not run files directly from inside the archive).
 3. Open the extracted folder and launch **`УСТАНОВИТЬ.vbs`**.
    - The installer detects Antigravity automatically; if Antigravity is running in the background, it offers to close all processes automatically.
@@ -94,7 +94,7 @@ The built-in tool [`installer/Conflicts.ps1`](installer/Conflicts.ps1) (**«Ст
 
 ## ⚙️ How it works & compatibility
 
-- **Region patch (2.40.0):** replaces **30 occurrences** of `ineligible` in local `language_server.exe` with an equal-length string after verifying version and SHA-256 checksums. Some occurrences relate to quotas and plans, so full side effects are not completely studied.
+- **Region patch (2.41.1):** replaces **25 occurrences** of `ineligible` in local `language_server.exe` with an equal-length string after verifying version and SHA-256 checksums. Some occurrences relate to quotas and plans, so full side effects are not completely studied.
 - **Russian localizer:** injects dictionaries and an AST/DOM translation engine into `app.asar` (covering menus, dialogs, quotas, notifications, subagent pills, and model controls). Model names (`Claude`, `Opus`, `Sonnet`, `Gemini`) stay in English; reasoning levels and tool labels are translated, using **«Оркестратор»** for Orchestrator. Project and chat data remain untouched.
 - External websites, third-party plugins, and remote server/AI model outputs may remain in English. Account and model access depend on Google checks and are **not guaranteed**.
 

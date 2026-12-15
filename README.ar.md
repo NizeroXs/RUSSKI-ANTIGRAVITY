@@ -29,9 +29,9 @@
 
 <p>
   <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
-    <img src="https://img.shields.io/badge/تنزيل-Russki_Antigravity_v2.40.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
+    <img src="https://img.shields.io/badge/تنزيل-Russki_Antigravity_v2.41.1-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
   </a>
-  <img src="https://img.shields.io/badge/Antigravity-2.40.0-1C2838?style=for-the-badge" alt="Antigravity 2.40.0">
+  <img src="https://img.shields.io/badge/Antigravity-2.41.1-1C2838?style=for-the-badge" alt="Antigravity 2.41.1">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
   <img src="https://img.shields.io/badge/UI-iOS_27_Liquid_Glass-28A7FF?style=for-the-badge" alt="iOS 27 Liquid Glass UI">
 </p>
@@ -53,7 +53,7 @@
 
 <div dir="rtl">
 
-حزمة موحّدة متكاملة لتطبيق **Antigravity App 2.40.0** على **Windows 10 وWindows 11 (x64)**: تثبّت بنقرة واحدة **الرقعة الإقليمية لتجاوز قيود ارتباط حساب Google** مع **الترجمة الروسية الكاملة للواجهة**.
+حزمة موحّدة متكاملة لتطبيق **Antigravity App 2.41.1** على **Windows 10 وWindows 11 (x64)**: تثبّت بنقرة واحدة **الرقعة الإقليمية لتجاوز قيود ارتباط حساب Google** مع **الترجمة الروسية الكاملة للواجهة**.
 
 يأتي المثبّت بتصميم **iOS 27 Liquid Glass** فوق خلفية كوكب OLED مع موجات مائية تفاعلية وحركات مرنة، ويكتشف مسار Antigravity **تلقائياً بالكامل**، ويغلق العمليات المفتوحة بنقرة واحدة قبل التعديل، ويضم أداة لتنظيف آثار الرقع القديمة (**«Старые патчи»**).
 
@@ -72,11 +72,11 @@ VPN لخدمات Gemini وNotebookLM وAntigravity مع قوائم سماح وخ
 
 | النظام | الحزمة الموحّدة (الرقعة + الترجمة الروسية) | المحتويات |
 | --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip` | رقعة المنطقة لحساب Google + الواجهة الروسية لـ Antigravity |
+| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip` | رقعة المنطقة لحساب Google + الواجهة الروسية لـ Antigravity |
 
 ## ⚡ التثبيت
 
-1. افتح [صفحة أحدث إصدار](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) ونزّل **`RUSSKI-ANTIGRAVITY-2.40.0-Windows-x64.zip`**.
+1. افتح [صفحة أحدث إصدار](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) ونزّل **`RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip`**.
 2. **فك ضغط أرشيف ZIP بالكامل** في مجلد مستقل (استخراج الكل — لا تشغّل الملفات من داخل الأرشيف مباشرة).
 3. افتح المجلد وشغّل **`УСТАНОВИТЬ.vbs`**؛ سيتعرّف المثبّت على المسار تلقائياً ويعرض إغلاق العمليات المفتوحة تلقائياً عند الحاجة.
 4. اضغط **«Установить»** وانتظر ظهور رسالة **«Готово»**.
