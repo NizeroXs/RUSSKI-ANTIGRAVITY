@@ -1,0 +1,23 @@
+<Canvas xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="100" Height="100">
+    <!-- An ascending strip folds back on itself to form the A. -->
+    <Path Data="M 2,84 L 40,13 C 44,5 55,4 60,13 L 66,25 L 32,81 Q 29,86 23,86 L 4,86 Q 2,86 2,84 Z">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0.65,0" EndPoint="0.26,1">
+                <GradientStop Offset="0" Color="#EFFBFF"/>
+                <GradientStop Offset="0.36" Color="#68F8FF"/>
+                <GradientStop Offset="1" Color="#1386FF"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+    <Path Data="M 40,13 C 45,4 56,6 60,13 L 97,83 Q 99,86 95,86 L 77,86 Q 71,86 68,81 L 47,41 C 41,30 36,21 40,13 Z">
+        <Path.Fill>
+            <LinearGradientBrush StartPoint="0.12,0" EndPoint="0.87,1">
+                <GradientStop Offset="0" Color="#FFFFFF"/>
+                <GradientStop Offset="0.25" Color="#D3EAFF"/>
+                <GradientStop Offset="0.68" Color="#869EFF"/>
+                <GradientStop Offset="1" Color="#B671FF"/>
+            </LinearGradientBrush>
+        </Path.Fill>
+    </Path>
+    <Path Data="M 39,86 L 49,67 Q 50,65 51,67 L 61,86 Z" Fill="#E3F8FF"/>
+</Canvas>

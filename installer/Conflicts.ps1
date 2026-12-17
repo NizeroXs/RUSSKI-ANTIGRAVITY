@@ -329,7 +329,7 @@ $glassLoaded = $false
 $testLoaded = {
     return (($null -ne ('LiquidGlassRenderer' -as [Type])) -and
             ($null -ne ([LiquidGlassRenderer].GetField('PillBleed'))) -and
-            ($null -ne ([LiquidGlassRenderer].GetField('GlassBalance'))) -and
+            ($null -ne ([LiquidGlassRenderer].GetField('LensRevision'))) -and
             ($null -ne ([LiquidGlassRenderer].GetMethod('LoadOrRenderConflictsTextures'))) -and
             ($null -ne ([LiquidWaterManager].GetMethod('AnimateWindowClose'))) -and
             ($null -ne ([LiquidWaterManager].GetMethod('DisposeWorkerAsync'))))
@@ -405,13 +405,7 @@ try {
 $renderScale = [Math]::Max(1.5, $dpiScale)
 
 $W = 780; $H = 560
-$wpTag = 'none'
-$wpPath = Join-Path $PSScriptRoot 'oled-planet.jpg'
-if (Test-Path -LiteralPath $wpPath -PathType Leaf) {
-    $wpInfo = Get-Item -LiteralPath $wpPath
-    $wpTag = ($wpInfo.Length.ToString() + '_' + $wpInfo.LastWriteTimeUtc.Ticks.ToString())
-}
-$confTexTag = ($dllTag + '_' + $wpTag + '_' + $W + 'x' + $H + '_' + ([int][Math]::Round($renderScale * 100)).ToString())
+$confTexTag = ($dllTag + '_' + $W + 'x' + $H + '_' + ([int][Math]::Round($renderScale * 100)).ToString())
 $confCachePath = Join-Path $glassCacheDir ("TexCache_Conflicts_" + $confTexTag + ".bin")
 $tex = [LiquidGlassRenderer]::LoadOrRenderConflictsTextures($W, $H, $renderScale, $PSScriptRoot, $confCachePath)
 $sceneBmp          = $tex[0]
@@ -439,14 +433,14 @@ $statusDotColor = '#64D2FF'
         AllowsTransparency="True"
         Background="Transparent"
         ResizeMode="NoResize"
-        TextOptions.TextFormattingMode="Display"
-        TextOptions.TextRenderingMode="ClearType"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="Grayscale"
         RenderOptions.EdgeMode="Unspecified"
         FontFamily="SF Pro Display, SF Pro Text, Segoe UI Variable Display, Segoe UI Variable Text, Inter, Segoe UI">
     <Window.Resources>
         <ControlTemplate x:Key="GlassButtonTemplate" TargetType="Button">
             <Grid x:Name="BtnRoot" Background="Transparent" ClipToBounds="False" UseLayoutRounding="False">
-                <Border x:Name="BtnGlow" CornerRadius="21" Margin="1" Opacity="0" IsHitTestVisible="False" Background="#06FFFFFF" BorderBrush="#48FFFFFF" BorderThickness="1"/>
+                <Border x:Name="BtnGlow" CornerRadius="21" Margin="1" Opacity="0" IsHitTestVisible="False" Background="#300071EF"/>
                 <Image x:Name="ImgNorm" Margin="-8" Stretch="Fill" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality" Source="{Binding Tag.Normal, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgHov" Margin="-8" Stretch="Fill" Opacity="0" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality" Source="{Binding Tag.Hover, RelativeSource={RelativeSource TemplatedParent}}"/>
                 <Image x:Name="ImgPress" Margin="-8" Stretch="Fill" Opacity="0" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality" Source="{Binding Tag.Pressed, RelativeSource={RelativeSource TemplatedParent}}"/>

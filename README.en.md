@@ -53,7 +53,9 @@
 
 All-in-one kit for **Antigravity App 2.41.2** on **Windows 10 and Windows 11 (x64)**: installs both the **Google account region bypass patch** and the **full Russian UI translation** in a single step.
 
-The installer features a refractive **iOS 27 Liquid Glass** interface over an OLED planet backdrop with interactive water ripples and spring animations. It **automatically detects** Antigravity's path on startup, offers one-click termination of background Antigravity processes before patching, and includes a built-in cleaner (**«Старые патчи»**) for traces of older patchers.
+![Russki Antigravity installer](assets/preview.png)
+
+The installer features a refractive **iOS 27 Liquid Glass** interface over a luminous wave on a black background with interactive water ripples and spring animations. It **automatically detects** Antigravity's path on startup, offers one-click termination of background Antigravity processes before patching, and includes a built-in cleaner (**«Старые патчи»**) for traces of older patchers.
 
 > **For users in unsupported countries:** a working VPN is usually required. Google's official Antigravity list does not include Russia, Belarus, mainland China, Iran, Syria, Afghanistan, North Korea, Myanmar, or Cuba. Google checks both account country and location. Successful account operation and model responses depend on Google's checks. [Google's list](https://antigravity.google/docs/faq).
 

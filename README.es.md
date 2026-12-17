@@ -53,7 +53,7 @@
 
 Paquete único todo en uno para **Antigravity App 2.41.2** en **Windows 10 y Windows 11 (x64)**: instala en un clic el **parche de omisión regional de cuenta de Google** junto con la **traducción completa al ruso**.
 
-El instalador tiene estética **iOS 27 Liquid Glass** sobre fondo OLED con planeta, ondas de agua reactivas y animaciones elásticas. Detecta **automáticamente** la ruta de Antigravity, cierra procesos activos si es necesario e incluye un limpiador de rastros antiguos (**«Старые патчи»**).
+El instalador tiene estética **iOS 27 Liquid Glass** sobre una onda de luz en un fondo negro, ondas de agua reactivas y animaciones elásticas. Detecta **automáticamente** la ruta de Antigravity, cierra procesos activos si es necesario e incluye un limpiador de rastros antiguos (**«Старые патчи»**).
 
 > **Para usuarios en países no admitidos:** normalmente se necesita una VPN funcional. En la lista oficial de Antigravity no figuran Rusia, Bielorrusia, China continental, Irán, Siria, Afganistán, Corea del Norte, Myanmar ni Cuba. Google verifica el país de la cuenta y la ubicación; el funcionamiento de la cuenta y las respuestas de los modelos dependen de la comprobación de Google. [Lista de Google](https://antigravity.google/docs/faq).
 

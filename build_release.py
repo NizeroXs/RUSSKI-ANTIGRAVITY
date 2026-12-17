@@ -111,14 +111,14 @@ def copy_localization(dest_dir):
 
 
 def copy_window_icon(source, destination):
-    # The launcher embeds the full ICO. WPF only needs the taskbar and title-bar sizes.
+    # The launcher embeds the full ICO. WPF also displays the mark in the header.
     data = source.read_bytes()
     count = struct.unpack_from('<H', data, 4)[0]
     entries = []
     for i in range(count):
         entry = data[6 + 16 * i:22 + 16 * i]
         size, offset = struct.unpack_from('<II', entry, 8)
-        if 0 < entry[0] <= 48:
+        if 0 < entry[0] <= 96:
             entries.append((entry[:12], data[offset:offset + size]))
     if not entries:
         shutil.copy2(source, destination)
@@ -206,9 +206,6 @@ def build_windows(arch, staging):
         'Для пользователей из России и Беларуси обычно нужен рабочий VPN.\n'
         'Успешный вход зависит от Google и не гарантирован.\n'
     )
-    wallpaper = ROOT / 'assets' / 'oled-planet.jpg'
-    if not wallpaper.is_file():
-        raise RuntimeError(f'Missing wallpaper image: {wallpaper}')
     ico = ROOT / 'assets' / 'installer.ico'
     name = f'RUSSKI-ANTIGRAVITY-{VERSION}-Windows-{arch}'
     stage = staging / name
@@ -226,7 +223,6 @@ def build_windows(arch, staging):
         exec_names = ('УСТАНОВИТЬ.exe',)
     else:
         copy_with_crlf(ROOT / 'installer' / 'УСТАНОВИТЬ.vbs', stage / 'УСТАНОВИТЬ.vbs', bom=False)
-    shutil.copy2(wallpaper, stage / 'oled-planet.jpg')
     write_utf8_bom_crlf(stage / 'ПРОЧИТАЙ МЕНЯ!.txt', win_readme)
     copy_localization(stage)
     temporary = staging / f'{name}.zip'
