@@ -696,7 +696,7 @@ $statusDotColor = '#64D2FF'
                         </Button>
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="432" Margin="32,12,32,84">
                             <Border x:Name="ResultIconBadge" Width="48" Height="48" CornerRadius="15" HorizontalAlignment="Center"
-                                    BorderThickness="1" BorderBrush="#55FFFFFF" Margin="0,0,0,12">
+                                    BorderThickness="0" Margin="0,0,0,12">
                                 <Border.Background>
                                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                                         <GradientStop Color="#F234C759" Offset="0"/>
