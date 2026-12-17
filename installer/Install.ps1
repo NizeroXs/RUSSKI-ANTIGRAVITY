@@ -267,7 +267,7 @@ public static class LiquidGlassRenderer {
         // A little magnification over the face. Attenuate at curved ends
         // so the curved band has a continuous, well-defined focal point.
         double side = 1 - SmoothStep(0, 0.21, Math.Min(u, 1 - u));
-        double lens = scale * thickness * (1 - edge * 0.69);
+        double lens = scale * thickness * (0.82 - edge * 0.52);
         double vy = 2 * v - 1;
         sy -= lens * 0.39 * vy;
         sx -= lens * (2 * u - 1) * side * (1.14 - 1.05 * vy * vy);
@@ -290,7 +290,7 @@ public static class LiquidGlassRenderer {
         double hr, hg, hb;
         double offset = scale * thickness * (0.91 * lip - 0.38 * t);
         SampleRgb(scene, w, h, x + nx * offset, y + ny * offset, out hr, out hg, out hb);
-        double reflect = (0.04 + 0.41 * lip) * edge * (0.44 + 0.56 * arc);
+        double reflect = (0.025 + 0.39 * lip) * edge * (0.44 + 0.56 * arc);
         r += (255 - r) * reflect * hr / 255;
         g += (255 - g) * reflect * hg / 255;
         b += (255 - b) * reflect * hb / 255;
@@ -407,7 +407,10 @@ public static class LiquidGlassRenderer {
                     if (m > 0.001) {
                         double ir, ig, ib;
                         double u = 0.5 + (x - iCx) / (2 * iHw);
-                        double limit = isVpn || isPathList ? 69 : 64 + 156 * SmoothStep(0.59, 0.78, u);
+                        // Keep the lens bright outside the two lines of text.
+                        double margin = SmoothStep(0.28, 0.49, Math.Abs(vyIn - 0.5));
+                        double limit = isPathList ? 69 : isVpn ? 56 + 34 * margin :
+                            55 + 55 * margin + 146 * SmoothStep(0.51, 0.77, u);
                         RenderGlassPixel(rawBg, pw, ph, x, y, dIn, nx, ny,
                             u, vyIn, scale, 19, 21, 0, isPathList ? 0.66 : 1.0,
                             limit, out ir, out ig, out ib);
@@ -518,7 +521,7 @@ public static class LiquidGlassRenderer {
 
         double bevel = Math.Min(16.0, height * 0.33);
         double thickness = bevel * (state == 2 ? 0.92 : state == 1 ? 1.80 : 1.43);
-        double dye = isPri ? 0.27 : 0;
+        double dye = group == 0 ? 0.24 : isPri ? 0.27 : 0;
         double light = state == 1 ? 1.13 : (state == 2 ? 0.74 : 1.0);
 
         // Antialias the capsule along each scanline. This leaves at most
@@ -543,10 +546,24 @@ public static class LiquidGlassRenderer {
                 double vy = 0.5 + dy / (2 * hh);
                 double u = 0.5 + dx / (2 * hw);
                 double gr, gg2, gb;
+                double label = group == 0 ? 55 : 73;
+                double ends = 1 - SmoothStep(0.05, 0.25, Math.Min(u, 1 - u));
+                double rim = SmoothStep(0.24, 0.47, Math.Abs(vy - 0.5));
+                // Restore crosses a bright wave. A local label mask draws an oval
+                // across it, so use one highlight limit over the entire lens.
+                double limit = group == 1 ? 86 :
+                    label + ((group == 5 || group == 6 ? 130 : 196) - label) * Math.Max(ends, rim);
                 RenderGlassPixel(sharpBg, sw, sh, offX + x, offY + y, d, nx, ny,
-                    u, vy, scale, bevel, thickness, dye, light,
-                    80 + 110 * (1 - SmoothStep(0.08, 0.30, Math.Min(u, 1 - u))), out gr, out gg2, out gb);
+                    u, vy, scale, bevel, thickness, dye, light, limit, out gr, out gg2, out gb);
 
+                if (group == 0) {
+                    double color = (0.31 + 0.69 * SmoothStep(0, 9, -d / scale)) * light;
+                    double sheen = Glow((vy - 0.08) * 5) * (1 - u);
+                    color *= 0.54 + 0.23 * Glow((u - 0.48) * 4);
+                    gr += (17 + 20*u) * color + 30*sheen;
+                    gg2 += (77 - 53*vy - 27*u) * color + 46*sheen;
+                    gb += (159 - 30*vy) * color + 18*sheen;
+                }
                 int ri2 = (int)Math.Round(gr); if (ri2 < 0) ri2 = 0; if (ri2 > 255) ri2 = 255;
                 int gi2 = (int)Math.Round(gg2); if (gi2 < 0) gi2 = 0; if (gi2 > 255) gi2 = 255;
                 int bi2 = (int)Math.Round(gb); if (bi2 < 0) bi2 = 0; if (bi2 > 255) bi2 = 255;
@@ -701,8 +718,8 @@ public static class LiquidGlassRenderer {
             18, 18, 624, 358, 28,
             0,  0,  0,   0,   1,
             0,  0,  0,   0,   1,
-            38, 160, 584, 76, 26,
-            38, 250, 584, 56, 24,
+            38, 162, 584, 88, 24,
+            38, 266, 584, 54, 20,
             out sceneComp);
 
         float[] modalBackdrop = BuildModalBackdrop(sceneComp, pw, ph, scale);
@@ -715,9 +732,9 @@ public static class LiquidGlassRenderer {
 
         // 0: scene, 1: resultCard, 2..11: ALL 10 pill triples (Install, Restore, Conflicts, Close, VpnTg, VpnWeb, ResultOk, ResultYes, ResultNo, ResultClose)
         // Indices 0..5 use window scene coords (660x394); indices 6..9 use local modal card coords (480x276)
-        int[] xs   = new int[] { 38,  336, 430, 586, 376, 510, 136, 50,  270, 428 };
-        int[] ys   = new int[] { 98,  98,  42,  42,  261, 261, 208, 208, 208, 20  };
-        int[] ws   = new int[] { 286, 286, 148, 36,  126, 98,  208, 208, 160, 32  };
+        int[] xs   = new int[] { 38,  402, 430, 586, 376, 510, 136, 50,  270, 428 };
+        int[] ys   = new int[] { 98,  98,  42,  42,  276, 276, 208, 208, 208, 20  };
+        int[] ws   = new int[] { 352, 220, 148, 36,  126, 98,  208, 208, 160, 32  };
         int[] hs   = new int[] { 48,  48,  36,  36,  34,  34,  44,  44,  44,  32  };
         int[] vars = new int[] { 0,   3,   6,   6,   18,  15,  9,   9,   12,  12  };
 
@@ -2176,7 +2193,7 @@ function Get-InstallStatus([string]$TargetApp, [bool]$Russian = $true, [bool]$Ch
         $a = Get-FileSha256 $t.Asar
         $reg = if ($s -eq $script:RegionPatched) { 'патч установлен' } elseif ($s -eq $script:RegionOriginal) { 'оригинал' } else { 'неизвестный' }
         $ui = if ($a -eq $script:AsarRussian) { 'русский (актуальный)' } elseif ($a -in $script:AsarPrevRussian) { 'русский (прежняя сборка)' } elseif ($a -eq $script:AsarOriginal) { 'оригинал' } else { 'неизвестный' }
-        $badgeText = if ($s -eq $script:RegionPatched -and $a -eq $script:AsarRussian) { 'Патч установлен · RU' }
+        $badgeText = if ($s -eq $script:RegionPatched -and $a -eq $script:AsarRussian) { 'Установлено · RU' }
                      elseif ($s -eq $script:RegionPatched -and $a -in $script:AsarPrevRussian) { 'Патч устарел · RU' }
                      elseif ($s -eq $script:RegionPatched) { 'Патч региона' }
                      elseif ($a -in $script:KnownRussianAsars) { 'Только RU · без патча' }
@@ -2283,7 +2300,7 @@ $btnResultYesNorm  = $tex[9][0];  $btnResultYesHov   = $tex[9][1];  $btnResultYe
 $btnResultNoNorm   = $tex[10][0]; $btnResultNoHov    = $tex[10][1]; $btnResultNoPress  = $tex[10][2]
 $btnResultClsNorm  = $tex[11][0]; $btnResultClsHov   = $tex[11][1]; $btnResultClsPress = $tex[11][2]
 
-$subHintText = if ($WithRussian) { 'Патч и русский язык' } else { 'Патч региона' }
+$subHintText = if ($WithRussian) { 'Русификатор и патч региона' } else { 'Патч региона' }
 $winTitle = "Russki Antigravity — Antigravity $($script:ExpectedVersion)"
 
 [xml]$xaml = @"
@@ -2368,9 +2385,8 @@ $winTitle = "Russki Antigravity — Antigravity $($script:ExpectedVersion)"
                             <StackPanel Margin="54,0,0,0" VerticalAlignment="Center">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="Russki Antigravity" Foreground="#FFFFFFFF" FontSize="22.5" FontWeight="SemiBold"/>
-                                    <TextBlock Text="$($script:ExpectedVersion)" Foreground="#7EBBFA" Margin="10,4,0,0" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"/>
                                 </StackPanel>
-                                <TextBlock Text="$subHintText" Foreground="#E9F5FF" FontSize="12.5" Margin="0,2,0,0"/>
+                                <TextBlock Text="$subHintText" Foreground="#B2C7E4" FontSize="13" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Grid>
                         <Button Grid.Column="1" Width="148" Height="36" Margin="0,0,8,0" VerticalAlignment="Center" Cursor="Hand"
@@ -2398,7 +2414,7 @@ $winTitle = "Russki Antigravity — Antigravity $($script:ExpectedVersion)"
                     <!-- Action Pills (y=98, h=48, gap=12) -->
                     <Grid VerticalAlignment="Top" Margin="0,62,0,0" ClipToBounds="False">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="352"/>
                             <ColumnDefinition Width="12"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
@@ -2409,7 +2425,7 @@ $winTitle = "Russki Antigravity — Antigravity $($script:ExpectedVersion)"
                                 <Path Width="14" Height="14" Margin="0,0,8,0" VerticalAlignment="Center"
                                       Stroke="#FFFFFFFF" StrokeThickness="1.75" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                       Stretch="Uniform" Data="M 7,1.5 L 7,9.5 M 3.5,6.5 L 7,10 L 10.5,6.5 M 2,12.5 L 12,12.5"/>
-                                <TextBlock x:Name="InstallLabel" Text="Установить" Foreground="#FFFFFFFF" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="InstallLabel" Text="Установить" Foreground="#FFFFFFFF" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                         <Button Grid.Column="2" Height="48" Cursor="Hand"
@@ -2424,8 +2440,8 @@ $winTitle = "Russki Antigravity — Antigravity $($script:ExpectedVersion)"
                         </Button>
                     </Grid>
 
-                    <!-- Status Glass Card (y=160, h=76) -->
-                    <Grid VerticalAlignment="Top" Margin="0,124,0,0" Height="76">
+                    <!-- Status Glass Card (y=162, h=88) -->
+                    <Grid VerticalAlignment="Top" Margin="0,126,0,0" Height="88">
                         <StackPanel Margin="18,0,18,0" VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Ellipse x:Name="StatusDot" Width="8" Height="8" SnapsToDevicePixels="False"
@@ -2434,17 +2450,17 @@ $winTitle = "Russki Antigravity — Antigravity $($script:ExpectedVersion)"
                                         <DropShadowEffect x:Name="StatusDotGlow" Color="#30D158" BlurRadius="8" ShadowDepth="0" Opacity="0.85"/>
                                     </Ellipse.Effect>
                                 </Ellipse>
-                                <TextBlock x:Name="StatusText" Foreground="#FFFFFFFF" FontSize="14" FontWeight="SemiBold"
+                                <TextBlock x:Name="StatusText" Foreground="#F6FAFF" FontSize="14.5" FontWeight="SemiBold"
                                            Margin="10,0,0,0" VerticalAlignment="Center"
                                            ToolTip="{Binding Text, ElementName=PathBox}"
                                            Text="Antigravity $($script:ExpectedVersion)"/>
                                 <Border x:Name="StatusBadge" CornerRadius="9" Padding="9,3" Margin="10,0,0,0"
                                         Background="#C20B483B" BorderThickness="0"
                                         Visibility="Collapsed" VerticalAlignment="Center">
-                                    <TextBlock x:Name="StatusBadgeText" FontSize="11" FontWeight="SemiBold" Foreground="#ADFFCB"/>
+                                    <TextBlock x:Name="StatusBadgeText" FontSize="11.5" FontWeight="SemiBold" Foreground="#ADFFCB"/>
                                 </Border>
                             </StackPanel>
-                            <TextBlock x:Name="StatusSubText" Margin="18,4,0,0" FontSize="12.2" Foreground="#F2F8FF"
+                            <TextBlock x:Name="StatusSubText" Margin="18,5,0,0" FontSize="12.5" Foreground="#F2F8FF"
                                        TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="34"
                                        ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                                        Text="Проверка состояния Antigravity…"/>
@@ -2454,17 +2470,20 @@ $winTitle = "Russki Antigravity — Antigravity $($script:ExpectedVersion)"
                                      Foreground="#5AC8FA" Background="#33FFFFFF" BorderThickness="0"/>
                     </Grid>
 
-                    <!-- Compact Single-Row VPN Card (y=250, h=56) -->
-                    <Grid VerticalAlignment="Top" Margin="0,214,0,0" Height="56" ClipToBounds="False">
+                    <!-- Compact Single-Row VPN Card (y=266, h=54) -->
+                    <Grid VerticalAlignment="Top" Margin="0,230,0,0" Height="54" ClipToBounds="False">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Margin="18,0,10,0" VerticalAlignment="Center">
-                            <TextBlock Text="Рекомендованный VPN для Antigravity"
-                                       Foreground="#FFFFFFFF" FontSize="12.8" FontWeight="SemiBold"/>
-                            <TextBlock Text="Стабильный доступ для работы"
-                                       Foreground="#F0F7FF" FontSize="12" Margin="0,1.5,0,0"/>
+                        <Path Grid.Column="0" Width="17" Height="20" HorizontalAlignment="Left" VerticalAlignment="Center"
+                              Margin="18,0,0,0" Stroke="#A4C7E9" StrokeThickness="1.5" StrokeLineJoin="Round"
+                              Stretch="Uniform" Data="M 10,1 L 19,4.4 L 19,10 C 19,15 15,19 10,21 C 5,19 1,15 1,10 L 1,4.4 Z M 6,10 L 9,13 L 14,7.5"/>
+                        <StackPanel Grid.Column="0" Margin="48,0,10,0" VerticalAlignment="Center">
+                            <TextBlock Text="VPN для Antigravity"
+                                       Foreground="#E6F1FF" FontSize="12.5" FontWeight="SemiBold"/>
+                            <TextBlock Text="Рекомендованный сервис"
+                                       Foreground="#C1D4EC" FontSize="11.5" Margin="0,1.5,0,0"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,14,0" VerticalAlignment="Center" ClipToBounds="False">
                             <Button Width="126" Height="34" Cursor="Hand"
@@ -2474,7 +2493,7 @@ $winTitle = "Russki Antigravity — Antigravity $($script:ExpectedVersion)"
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <Path Width="12" Height="11" Margin="0,0,6,0" VerticalAlignment="Center" Fill="#EAF6FF" Stretch="Uniform"
                                           Data="M 11.8,0.8 L 0.6,5.1 C -0.1,5.4 -0.1,5.9 0.5,6.1 L 3.3,7 L 9.9,2.8 C 10.2,2.6 10.5,2.7 10.3,2.9 L 4.9,7.8 L 4.7,10.7 C 5.0,10.7 5.2,10.5 5.4,10.3 L 6.9,8.8 L 9.9,11 C 10.4,11.3 10.8,11.1 10.9,10.5 L 12.6,1.6 C 12.8,0.9 12.3,0.6 11.8,0.8 Z"/>
-                                    <TextBlock Text="Telegram ↗" Foreground="#FFFFFFFF" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Telegram ↗" Foreground="#CDE5FF" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
                             <Button Width="98" Height="34" Margin="8,0,0,0" Cursor="Hand"
@@ -2487,15 +2506,15 @@ $winTitle = "Russki Antigravity — Antigravity $($script:ExpectedVersion)"
                                         <Ellipse Width="5" Height="11" Canvas.Left="3.5" Canvas.Top="0.5" Stroke="#E6F3FF" StrokeThickness="1.1"/>
                                         <Line X1="0.8" Y1="6" X2="11.2" Y2="6" Stroke="#E6F3FF" StrokeThickness="1.15"/>
                                     </Canvas>
-                                    <TextBlock Text="Сайт ↗" Foreground="#FFFFFFFF" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Сайт ↗" Foreground="#CDE5FF" FontSize="12.2" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
                         </StackPanel>
                     </Grid>
 
                     <!-- Subtle bottom hint over scrim -->
-                    <TextBlock VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,2"
-                               Foreground="#F4F9FF" FontSize="12.5"
+                    <TextBlock VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,4"
+                               Foreground="#8596AE" FontSize="12"
                                Text="Резервная копия оригиналов сохраняется автоматически"/>
                 </Grid>
 
@@ -2715,6 +2734,7 @@ $InstallUiState = @{
     StatusSubText        = $StatusSubText
     PathBox              = $PathBox
     BusyBar              = $BusyBar
+    InstallLabel         = $win.FindName('InstallLabel')
     InstallBtn           = $InstallBtn
     RestoreBtn           = $RestoreBtn
     ConflictsBtn         = $ConflictsBtn
@@ -2916,10 +2936,15 @@ function Apply-StatusResult($st) {
     $ui = $InstallUiState
     if ($null -eq $ui) { return }
     $ui.LastStatusTicks = [Environment]::TickCount
+    $ui.InstallLabel.Text = if ($st.Ok -and $st.BadgeTone -eq 'ok') { 'Установить повторно' } else { 'Установить' }
     if ($st.Ok) {
         $isRun = if ($null -ne $st.Running) { [bool]$st.Running } else { (@(Get-RunningAntigravityProcesses $ui.PathBox.Text.Trim())).Count -gt 0 }
         $dotHex = if ($isRun) { '#FF9F0A' } elseif ($st.BadgeTone -eq 'ok') { '#30D158' } else { '#64D2FF' }
-        $subMsg = if ($isRun) { 'Antigravity сейчас запущен — закройте перед изменением' } else { 'Закройте Antigravity перед внесением изменений' }
+        $subMsg = if ($isRun) { 'Перед изменениями закройте Antigravity.' }
+                  elseif ($st.BadgeTone -eq 'ok') { 'Antigravity можно запускать.' }
+                  elseif ($st.BadgeTone -eq 'warn') { 'Проверьте состояние файлов перед установкой.' }
+                  elseif ($ui.WithRussian) { 'Можно установить патч и русский язык.' }
+                  else { 'Можно установить патч региона.' }
         $titleText = if (-not [string]::IsNullOrWhiteSpace($st.Title)) { $st.Title } else { $st.Text }
         Set-StatusView $dotHex $titleText $subMsg ([string]$st.Badge) ([string]$st.BadgeTone) $isRun
     } else {
