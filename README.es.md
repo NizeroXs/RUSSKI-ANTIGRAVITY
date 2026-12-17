@@ -29,9 +29,9 @@
 
 <p>
   <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
-    <img src="https://img.shields.io/badge/Descargar-Russki_Antigravity_v2.41.1-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
+    <img src="https://img.shields.io/badge/Descargar-Russki_Antigravity_v2.41.2-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
   </a>
-  <img src="https://img.shields.io/badge/Antigravity-2.41.1-1C2838?style=for-the-badge" alt="Antigravity 2.41.1">
+  <img src="https://img.shields.io/badge/Antigravity-2.41.2-1C2838?style=for-the-badge" alt="Antigravity 2.41.2">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
   <img src="https://img.shields.io/badge/UI-iOS_27_Liquid_Glass-28A7FF?style=for-the-badge" alt="iOS 27 Liquid Glass UI">
 </p>
@@ -51,7 +51,7 @@
 
 </div>
 
-Paquete único todo en uno para **Antigravity App 2.41.1** en **Windows 10 y Windows 11 (x64)**: instala en un clic el **parche de omisión regional de cuenta de Google** junto con la **traducción completa al ruso**.
+Paquete único todo en uno para **Antigravity App 2.41.2** en **Windows 10 y Windows 11 (x64)**: instala en un clic el **parche de omisión regional de cuenta de Google** junto con la **traducción completa al ruso**.
 
 El instalador tiene estética **iOS 27 Liquid Glass** sobre fondo OLED con planeta, ondas de agua reactivas y animaciones elásticas. Detecta **automáticamente** la ruta de Antigravity, cierra procesos activos si es necesario e incluye un limpiador de rastros antiguos (**«Старые патчи»**).
 
@@ -70,13 +70,13 @@ Ahora cada lanzamiento incluye **un único archivo ZIP** con el parche regional,
 
 | Sistema | Paquete unificado (Parche + Traducción al ruso) | Contenido |
 | --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip` | Parche regional + interfaz de Antigravity en ruso |
+| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.41.2-Windows-x64.zip` | Parche regional + interfaz de Antigravity en ruso |
 
 ## ⚡ Instalación
 
-1. Abre la [página del último lanzamiento](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) y descarga **`RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip`**.
+1. Abre la [página del último lanzamiento](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) y descarga **`RUSSKI-ANTIGRAVITY-2.41.2-Windows-x64.zip`**.
 2. **Extrae todo el ZIP** en una carpeta separada (clic derecho → **Extraer todo**; no ejecutes archivos desde dentro del ZIP).
-3. Ejecuta **`УСТАНОВИТЬ.vbs`** desde la carpeta extraída. El instalador detectará Antigravity automáticamente (y te ofrecerá cerrar sus procesos si está abierto).
+3. Ejecuta **`УСТАНОВИТЬ.exe`** desde la carpeta extraída. El instalador detectará Antigravity automáticamente (y te ofrecerá cerrar sus procesos si está abierto).
 4. Pulsa **«Установить»** y espera el mensaje **«Готово»**.
 5. Inicia Antigravity.
 
@@ -84,7 +84,7 @@ Google no incluye a Rusia, Bielorrusia ni Cuba entre los países admitidos. La V
 
 ## ↩️ Restaurar los archivos originales
 
-Cierra Antigravity, vuelve a ejecutar **`УСТАНОВИТЬ.vbs`** y pulsa **«Восстановить»**. Se restaurarán las copias de seguridad completas de `language_server.exe` y `app.asar`.
+Cierra Antigravity, vuelve a ejecutar **`УСТАНОВИТЬ.exe`** y pulsa **«Восстановить»**. Se restaurarán las copias de seguridad completas de `language_server.exe` y `app.asar`.
 
 ## 🛡️ Limpieza de parches antiguos
 

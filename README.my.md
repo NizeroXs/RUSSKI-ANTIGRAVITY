@@ -29,9 +29,9 @@
 
 <p>
   <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
-    <img src="https://img.shields.io/badge/ဒေါင်းလုဒ်-Russki_Antigravity_v2.41.1-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
+    <img src="https://img.shields.io/badge/ဒေါင်းလုဒ်-Russki_Antigravity_v2.41.2-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
   </a>
-  <img src="https://img.shields.io/badge/Antigravity-2.41.1-1C2838?style=for-the-badge" alt="Antigravity 2.41.1">
+  <img src="https://img.shields.io/badge/Antigravity-2.41.2-1C2838?style=for-the-badge" alt="Antigravity 2.41.2">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
   <img src="https://img.shields.io/badge/UI-iOS_27_Liquid_Glass-28A7FF?style=for-the-badge" alt="iOS 27 Liquid Glass UI">
 </p>
@@ -51,7 +51,7 @@
 
 </div>
 
-**Windows 10 နှင့် Windows 11 (x64)** ပေါ်ရှိ **Antigravity App 2.41.1** အတွက် တစ်ခုတည်းစုစည်းထားသော ပက်ကေ့ချ် ဖြစ်ပါသည် — တစ်ချက်နှိပ်ရုံဖြင့် **Google အကောင့် ဒေသကန့်သတ်ချက် ကျော်လွှားသည့် ပက်ချ်** နှင့် **ရုရှားဘာသာ UI ဘာသာပြန်** နှစ်မျိုးစလုံးကို ထည့်သွင်းပေးသည်။
+**Windows 10 နှင့် Windows 11 (x64)** ပေါ်ရှိ **Antigravity App 2.41.2** အတွက် တစ်ခုတည်းစုစည်းထားသော ပက်ကေ့ချ် ဖြစ်ပါသည် — တစ်ချက်နှိပ်ရုံဖြင့် **Google အကောင့် ဒေသကန့်သတ်ချက် ကျော်လွှားသည့် ပက်ချ်** နှင့် **ရုရှားဘာသာ UI ဘာသာပြန်** နှစ်မျိုးစလုံးကို ထည့်သွင်းပေးသည်။
 
 ထည့်သွင်းကိရိယာကို **iOS 27 Liquid Glass** ဒီဇိုင်းနှင့် OLED ဂြိုဟ်နောက်ခံ၊ ရေလှိုင်းအန်နီမေးရှင်းများဖြင့် ဖန်တီးထားပြီး Antigravity လမ်းကြောင်းကို **အလိုအလျောက်** ရှာဖွေပေးကာ ပက်ချ်အဟောင်း ရှင်းလင်းရေးကိရိယာ (**«Старые патчи»**) လည်း ပါဝင်သည်။
 
@@ -70,19 +70,19 @@ Gemini၊ NotebookLM နှင့် Antigravity အတွက် allowlist မ�
 
 | စနစ် | စုစည်းဖိုင် (ပက်ချ် + ရုရှားဘာသာပြန်) | ပါဝင်မှု |
 | --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip` | Google အကောင့် ဒေသပက်ချ် + Antigravity ရုရှား UI |
+| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.41.2-Windows-x64.zip` | Google အကောင့် ဒေသပက်ချ် + Antigravity ရုရှား UI |
 
 ## ⚡ ထည့်သွင်းနည်း
 
-1. [နောက်ဆုံးဖြန့်ချိမှု စာမျက်နှာ](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) မှ **`RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip`** ကို ဒေါင်းလုဒ်လုပ်ပါ။
+1. [နောက်ဆုံးဖြန့်ချိမှု စာမျက်နှာ](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) မှ **`RUSSKI-ANTIGRAVITY-2.41.2-Windows-x64.zip`** ကို ဒေါင်းလုဒ်လုပ်ပါ။
 2. **ZIP ဖိုင်ကို သီးခြားဖိုင်တွဲတစ်ခုသို့ အပြည့်အဝ ဖြည်ပါ** (Extract All — မော်ကွန်းတိုက်အတွင်းမှ တိုက်ရိုက်မဖွင့်ပါနှင့်)။
-3. ဖြည်ထားသော ဖိုင်တွဲမှ **`УСТАНОВИТЬ.vbs`** ကို စတင်ပါ — Antigravity တည်နေရာကို အလိုအလျောက် ရှာဖွေပေးပြီး နောက်ခံတွင် ဖွင့်ထားပါက အလိုအလျောက် ပိတ်ပေးရန် မေးမြန်းမည်။
+3. ဖြည်ထားသော ဖိုင်တွဲမှ **`УСТАНОВИТЬ.exe`** ကို စတင်ပါ — Antigravity တည်နေရာကို အလိုအလျောက် ရှာဖွေပေးပြီး နောက်ခံတွင် ဖွင့်ထားပါက အလိုအလျောက် ပိတ်ပေးရန် မေးမြန်းမည်။
 4. **«Установить»** ကို နှိပ်ပြီး **«Готово»** စာသားပေါ်လာသည်အထိ စောင့်ပါ။
 5. Antigravity ကို စတင်ပါ။
 
 ## ↩️ မူရင်းအတိုင်း ပြန်လည်ရယူရန်
 
-Antigravity ကို ပိတ်ပြီး **`УСТАНОВИТЬ.vbs`** ကို ပြန်ဖွင့်ကာ **«Восстановить»** ကို နှိပ်၍ သိမ်းဆည်းထားသော မူရင်းဖိုင်များ (`language_server.exe` နှင့် `app.asar`) သို့ ပြန်ပြောင်းနိုင်သည်။
+Antigravity ကို ပိတ်ပြီး **`УСТАНОВИТЬ.exe`** ကို ပြန်ဖွင့်ကာ **«Восстановить»** ကို နှိပ်၍ သိမ်းဆည်းထားသော မူရင်းဖိုင်များ (`language_server.exe` နှင့် `app.asar`) သို့ ပြန်ပြောင်းနိုင်သည်။
 
 ## 🛡️ ပက်ချ်အဟောင်းများ ရှင်းလင်းရန်
 

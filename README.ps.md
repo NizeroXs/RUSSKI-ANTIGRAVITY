@@ -29,9 +29,9 @@
 
 <p>
   <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
-    <img src="https://img.shields.io/badge/کښته_کول-Russki_Antigravity_v2.41.1-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
+    <img src="https://img.shields.io/badge/کښته_کول-Russki_Antigravity_v2.41.2-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
   </a>
-  <img src="https://img.shields.io/badge/Antigravity-2.41.1-1C2838?style=for-the-badge" alt="Antigravity 2.41.1">
+  <img src="https://img.shields.io/badge/Antigravity-2.41.2-1C2838?style=for-the-badge" alt="Antigravity 2.41.2">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
   <img src="https://img.shields.io/badge/UI-iOS_27_Liquid_Glass-28A7FF?style=for-the-badge" alt="iOS 27 Liquid Glass UI">
 </p>
@@ -53,7 +53,7 @@
 
 <div dir="rtl">
 
-پر **Windows 10 او Windows 11 (x64)** باندې د **Antigravity App 2.41.1** لپاره یوه واحده ټول‌شامله بسته: په یو کلیک سره هم **د Google حساب د سیمې محدودیت تېرولو پېچ** او هم **د روسي ژبې بشپړه ژباړه** نصبوي.
+پر **Windows 10 او Windows 11 (x64)** باندې د **Antigravity App 2.41.2** لپاره یوه واحده ټول‌شامله بسته: په یو کلیک سره هم **د Google حساب د سیمې محدودیت تېرولو پېچ** او هم **د روسي ژبې بشپړه ژباړه** نصبوي.
 
 نصبوونکی په رڼه **iOS 27 Liquid Glass** بڼه، OLED سیارې پس‌منظر او متقابلو اوبو څپو سره جوړ شوی دی، د Antigravity لاره **پخپله په اتومات ډول** پیدا کوي او د پخوانیو پېچونو پاکوونکی (**«Старые патчи»**) هم لري.
 
@@ -72,19 +72,19 @@
 
 | سیستم | یوځای شوی ارشیف (پېچر + روسي ژباړه) | محتوا |
 | --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip` | د Google حساب سیمې پېچ + د Antigravity روسي انټرفېس |
+| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.41.2-Windows-x64.zip` | د Google حساب سیمې پېچ + د Antigravity روسي انټرفېس |
 
 ## ⚡ نصب
 
-1. د [وروستۍ خپرونې پاڼه](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) پرانیزئ او **`RUSSKI-ANTIGRAVITY-2.41.1-Windows-x64.zip`** کښته کړئ.
+1. د [وروستۍ خپرونې پاڼه](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) پرانیزئ او **`RUSSKI-ANTIGRAVITY-2.41.2-Windows-x64.zip`** کښته کړئ.
 2. **ZIP ارشیف په بشپړه توګه** په یوه جلا فولډر کې له فشاره وباسئ (Extract All — نېغ په نېغه له ارشیف څخه یې مه چلوئ).
-3. له خلاص شوي فولډر څخه **`УСТАНОВИТЬ.vbs`** وچلوئ — لاره اتومات موندل کېږي او که Antigravity خلاص وي، په اتومات ډول یې د بندولو اختیار ښيي.
+3. له خلاص شوي فولډر څخه **`УСТАНОВИТЬ.exe`** وچلوئ — لاره اتومات موندل کېږي او که Antigravity خلاص وي، په اتومات ډول یې د بندولو اختیار ښيي.
 4. **«Установить»** کېکاږئ او د **«Готово»** پیغام ته انتظار وباسئ.
 5. Antigravity پیل کړئ.
 
 ## ↩️ اصلي حالت بېرته راوستل
 
-Antigravity بنده کړئ، **`УСТАНОВИТЬ.vbs`** بیا وچلوئ او **«Восстановить»** کېکاږئ ترڅو له بشپړ بیک اپ (`language_server.exe` او `app.asar`) څخه اصلي فایلونه بېرته راشي.
+Antigravity بنده کړئ، **`УСТАНОВИТЬ.exe`** بیا وچلوئ او **«Восстановить»** کېکاږئ ترڅو له بشپړ بیک اپ (`language_server.exe` او `app.asar`) څخه اصلي فایلونه بېرته راشي.
 
 ## 🛡️ د پخوانیو پېچونو پاکول
 

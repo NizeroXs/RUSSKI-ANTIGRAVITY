@@ -55,9 +55,11 @@ function build(bytes) {
         if (!file) throw new Error(`Missing packed file: ${name}`);
         return file.data.toString('utf8');
     };
-    const base = readJson('ru-base.json');
-    const reviewed = readJson('ru-reviewed.json');
-    const dictionary = new Map(Object.entries({...readJson('ru-supplement.json'), ...base.text}));
+    const bundle = path.join(__dirname, 'ru.json.br');
+    const [base, reviewed, supplement] = fs.existsSync(bundle)
+        ? JSON.parse(require('node:zlib').brotliDecompressSync(fs.readFileSync(bundle), {maxOutputLength: 16 * 1024 * 1024}).toString('utf8'))
+        : [readJson('ru-base.json'), readJson('ru-reviewed.json'), readJson('ru-supplement.json')];
+    const dictionary = new Map(Object.entries({...supplement, ...base.text}));
     for (const [k, v] of Object.entries(reviewed)) {
         dictionary.delete(k);
         dictionary.set(k, v);
@@ -349,7 +351,19 @@ function build(bytes) {
             {id:'pluginsEnvironment', pattern:'^Plugins environment: (.+)$', template:'Окружение плагинов: {1}'},
             {id:'pluginManagingItem', pattern:'^Managed by plugin (.+)$', template:'Управляется плагином «{1}»'},
             {id:'importedIntoAntigravity', pattern:'^Imported (\\d+) items? into Antigravity\\.$', template:'Импортировано в Antigravity: {1}.'},
+            {id:'uploadFileSize', pattern:'^"(.+)" exceeds the ([\\d.,]+) MB file size limit$', template:'Размер файла «{1}» превышает лимит в {2} МБ'},
+            {id:'uploadInvalidFile', pattern:'^"(.+)" is corrupted or not a valid file$', template:'Файл «{1}» повреждён или имеет неверный формат'},
+            {id:'uploadUtf8', pattern:'^"(.+)" must be a valid UTF-8 text file$', template:'Файл «{1}» должен быть текстовым файлом в кодировке UTF-8'},
+            {id:'uploadReadError', pattern:'^Unable to read "(.+)"$', template:'Не удалось прочитать файл «{1}»'},
             {id:'folderUploadLimit', pattern:'^The folder "(.+?)" exceeds the (\\d+) file upload limit\\.$', template:'В папке «{1}» больше файлов, чем можно загрузить. Лимит: {2}.'},
+            {id:'uploadFolderSize', pattern:'^The folder "(.+)" exceeds the (.+) upload limit\\.$', template:'Размер папки «{1}» превышает лимит загрузки ({2}).'},
+            {id:'uploadSingleSize', pattern:'^This file exceeds the (.+) upload limit\\.$', template:'Размер файла превышает лимит загрузки ({1}).'},
+            {id:'pluginSuggestion', pattern:'^Suggested plugin: (.+)$', template:'Рекомендуемый плагин: {1}'},
+            {id:'missingPlugin', pattern:'^No plugin found for (.+)\\.$', template:'Плагин для «{1}» не найден.'},
+            {id:'pluginLocation', pattern:'^Plugins · (.+)$', template:'Плагины · {1}'},
+            {id:'replacePersonalSkill', pattern:'^A personal skill named (.+) already exists\\. Replace it with the selected folder\\?$', template:'Личный навык «{1}» уже существует. Заменить его содержимым выбранной папки?'},
+            {id:'completedInApp', pattern:'^Task completed in (.+)$', template:'Задача выполнена в приложении «{1}»'},
+            {id:'appClosed', pattern:'^(.+) is no longer open$', template:'Приложение «{1}» уже закрыто'},
             {id:'commitFileChanges', pattern:'^Commit (\\d+) file changes?$', template:'Сохранить изменения в коммите ({1})'},
             {id:'zoomAppFinalResult', pattern:'^Zoom final result of (.+)$', template:'Увеличить итоговый результат в «{1}»'},
             {id:'mcpServerRefreshError', pattern:'^Error refreshing MCP servers: (.+)$', template:'Не удалось обновить список MCP-серверов: {1}'},

@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import struct
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
@@ -96,9 +97,38 @@ def copy_localization(dest_dir):
     base['text'] = {k: v for k, v in base['text'].items() if k not in rev and not step_strip_re.search(k)}
     sup_slim = {k: v for k, v in sup.items() if k not in base['text'] and k not in rev and not step_strip_re.search(k)}
     rev_slim = {k: v for k, v in rev.items() if not step_strip_re.search(k)}
-    (loc_dst / 'ru-base.json').write_bytes(json.dumps(base, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
-    (loc_dst / 'ru-reviewed.json').write_bytes(json.dumps(rev_slim, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
-    (loc_dst / 'ru-supplement.json').write_bytes(json.dumps(sup_slim, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
+    # Compress all three dictionaries together. Only the installer decodes this file.
+    payload = json.dumps([base, rev_slim, sup_slim], ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    compressor = """
+        const fs = require('node:fs');
+        const zlib = require('node:zlib');
+        const data = zlib.brotliCompressSync(fs.readFileSync(0), {
+            params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 }
+        });
+        fs.writeFileSync(process.argv[1], data);
+    """
+    subprocess.run(['node', '-e', compressor, str(loc_dst / 'ru.json.br')], input=payload, check=True)
+
+
+def copy_window_icon(source, destination):
+    # The launcher embeds the full ICO. WPF only needs the taskbar and title-bar sizes.
+    data = source.read_bytes()
+    count = struct.unpack_from('<H', data, 4)[0]
+    entries = []
+    for i in range(count):
+        entry = data[6 + 16 * i:22 + 16 * i]
+        size, offset = struct.unpack_from('<II', entry, 8)
+        if 0 < entry[0] <= 48:
+            entries.append((entry[:12], data[offset:offset + size]))
+    if not entries:
+        shutil.copy2(source, destination)
+        return
+    header = bytearray(struct.pack('<HHH', 0, 1, len(entries)))
+    offset = 6 + 16 * len(entries)
+    for entry, image in entries:
+        header.extend(entry + struct.pack('<I', offset))
+        offset += len(image)
+    destination.write_bytes(header + b''.join(image for _, image in entries))
 
 
 def write_utf8_bom_crlf(path, text):
@@ -189,7 +219,7 @@ def build_windows(arch, staging):
     copy_with_crlf(ROOT / 'installer' / 'Install.ps1', stage / 'Install.ps1', bom=True)
     copy_with_crlf(ROOT / 'installer' / 'Conflicts.ps1', stage / 'Conflicts.ps1', bom=True)
     if ico.is_file():
-        shutil.copy2(ico, stage / 'installer.ico')
+        copy_window_icon(ico, stage / 'installer.ico')
     exec_names = ()
     exe_out = stage / 'УСТАНОВИТЬ.exe'
     if compile_launcher(exe_out, ico if ico.is_file() else None):

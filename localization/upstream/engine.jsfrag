@@ -9,8 +9,9 @@
  * frame-budgeted chunking for large DOM mounts.
  */
 const AG_LOCALE = LOCALE_DATA_PLACEHOLDER;
-const agRawText = AG_LOCALE.text || {};
-const agText = new Map(Object.entries(agRawText));
+const agText = new Map(Object.entries(AG_LOCALE.text || {}));
+// Keep one live index after preload initialization.
+AG_LOCALE.text = null;
 
 let agTextLower = null;
 let agTranslatedLabels = null;
@@ -1029,8 +1030,11 @@ let agPatternPrevCache = new Map();
 function agMatchPattern(trimmed) {
     if (!trimmed || trimmed.length > 4000) return null;
     if (!agHasAsciiRe.test(trimmed)) return null;
-    if (agPatternCache.has(trimmed)) return agPatternCache.get(trimmed);
-    if (agPatternPrevCache.has(trimmed)) return agPatternPrevCache.get(trimmed);
+    // null is a cached miss. Only undefined requires another lookup.
+    const current = agPatternCache.get(trimmed);
+    if (current !== undefined) return current;
+    const previous = agPatternPrevCache.get(trimmed);
+    if (previous !== undefined) return previous;
 
     let res = null;
     if (agLeadBuckets) {
@@ -1088,6 +1092,8 @@ function agMatchPattern(trimmed) {
         }
     }
 
+    // Avoid retaining large transient output in both generations.
+    if (trimmed.length > 512) return res;
     if (agPatternCache.size >= 4096) {
         agPatternPrevCache = agPatternCache;
         agPatternCache = new Map();
@@ -1392,14 +1398,8 @@ function agContextualNavigatorCard(trimmed, element) {
     return null;
 }
 
-function agResolveValue(value, element) {
-    if (typeof value !== 'string') {
-        return null;
-    }
-    const trimmed = value.trim();
-    if (!trimmed) {
-        return null;
-    }
+function agResolveValue(value, element, trimmed = typeof value === 'string' ? value.trim() : '') {
+    if (!trimmed) return null;
 
     if (!agHasAsciiRe.test(trimmed)) {
         const directNonAscii = agText.get(trimmed);
@@ -1526,7 +1526,7 @@ function shouldTranslateTextNode(node) {
     if (!trimmed) {
         return false;
     }
-    const res = agResolveValue(raw, parent);
+    const res = agResolveValue(raw, parent, trimmed);
     if (!res) {
         return false;
     }
@@ -1554,14 +1554,13 @@ function agPlanTextNode(node, inWalk, textWrites, walkCtx) {
     if (!parent || parent.tagName === 'INPUT' || parent.tagName === 'TEXTAREA') {
         return;
     }
-    if (!raw || !raw.trim()) {
-        return;
-    }
-    const res = agResolveValue(raw, parent);
+    const trimmed = raw?.trim();
+    if (!trimmed) return;
+    const res = agResolveValue(raw, parent, trimmed);
     if (!res || res.output === raw) {
         return;
     }
-    if (!agCheckNodeEligibility(node, parent, raw.trim(), inWalk, res.ctxForce, walkCtx)) {
+    if (!agCheckNodeEligibility(node, parent, trimmed, inWalk, res.ctxForce, walkCtx)) {
         return;
     }
     textWrites.push({ node, source: raw, output: res.output });

@@ -89,7 +89,7 @@ jobs:
           foreach ($zip in $zips) {
             $tmp = Join-Path $env:RUNNER_TEMP $zip.BaseName
             Expand-Archive -LiteralPath $zip.FullName -DestinationPath $tmp
-            foreach ($req in @('Install.ps1', 'Conflicts.ps1', 'release-manifest.json', 'УСТАНОВИТЬ.exe', 'installer.ico', 'oled-planet.jpg', 'LICENSE.txt', 'NOTICE.txt', 'ПРОЧИТАЙ МЕНЯ!.txt', 'localization/localize.cjs', 'localization/node_modules/acorn/dist/acorn.js')) {
+            foreach ($req in @('Install.ps1', 'Conflicts.ps1', 'release-manifest.json', 'УСТАНОВИТЬ.exe', 'installer.ico', 'oled-planet.jpg', 'LICENSE.txt', 'NOTICE.txt', 'ПРОЧИТАЙ МЕНЯ!.txt', 'localization/localize.cjs', 'localization/ru.json.br', 'localization/node_modules/acorn/dist/acorn.js')) {
               if (-not (Test-Path -LiteralPath (Join-Path $tmp $req))) { throw "Missing $req in $($zip.Name)" }
             }
             if (Test-Path -LiteralPath (Join-Path $tmp 'runtime/node.exe')) { throw "Unexpected bloated runtime/node.exe in $($zip.Name)" }

@@ -3577,5 +3577,16 @@
   "Session ended": "Сеанс завершён",
   "Signed in on this computer": "Вход выполнен на этом компьютере",
   "This project was created for an automation.": "Этот проект создан для задачи автоматизации.",
-  "Telemetry is disabled for enterprise and Google Cloud plans.": "Телеметрия отключена для корпоративных тарифов и тарифов Google Cloud."
+  "Telemetry is disabled for enterprise and Google Cloud plans.": "Телеметрия отключена для корпоративных тарифов и тарифов Google Cloud.",
+  "A bash script run in your cloud environment after cloning repositories.": "Скрипт Bash, который запускается в облачном окружении после клонирования репозиториев.",
+  "Arguments": "Аргументы",
+  "Failed to delete plugin.": "Не удалось удалить плагин.",
+  "Kept in the cloud with your account": "Хранится в облаке в вашем аккаунте",
+  "Migrate your stuff?": "Перенести настройки и чаты?",
+  "Plugin removal is not available.": "Удаление плагинов недоступно.",
+  "Queued messages updated before reorder completed": "Пока вы меняли порядок сообщений, очередь обновилась",
+  "Table": "Таблица",
+  "Try Knowledge Work": "Попробовать режим Knowledge Work",
+  "Use @drive": "Использовать @drive",
+  "by Organization": "от организации"
 }
