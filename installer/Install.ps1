@@ -1989,7 +1989,7 @@ public static class RegionPatch {
             }
             $locScript = Join-Path $locSrc 'localize.cjs'
             if (!(Test-Path -LiteralPath $locScript)) {
-                throw 'Не найдены файлы русификатора. Полностью распакуйте ZIP-архив и повторите.'
+                throw 'Не найдены файлы русификатора. Полностью распакуйте 7z-архив и повторите.'
             }
 
             $runnerExe = $null

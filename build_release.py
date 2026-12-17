@@ -46,9 +46,9 @@ def resolve_node_exe(arch, override):
 
 
 def archive(source, destination):
-    tool = os.getenv('SEVENZIP') or shutil.which('7z') or r'C:\Program Files-Zipz.exe'
+    tool = os.getenv('SEVENZIP') or shutil.which('7z') or r'C:\Program Files\7-Zip\7z.exe'
     # Keep text in a single adaptive model. No runtime codec is needed.
-    subprocess.run([tool, 'a', '-t7z', '-mx9', '-ms=on', '-m0=PPMd:mem=128m:o=16',
+    subprocess.run([tool, 'a', '-t7z', '-mx9', '-ms=on', '-m0=PPMd:mem=128m:o=17',
                     '-mtm=off', str(destination), '.'], cwd=source, check=True)
 
 
@@ -69,10 +69,10 @@ def copy_localization(dest_dir):
     acorn_src = loc_src / 'node_modules' / 'acorn'
     acorn_dst = loc_dst / 'node_modules' / 'acorn'
     (acorn_dst / 'dist').mkdir(parents=True, exist_ok=True)
-    shutil.copy2(acorn_src / 'package.json', acorn_dst / 'package.json')
+    (acorn_dst / 'package.json').write_bytes(b'{"main":"dist/acorn.js"}')
     shutil.copy2(acorn_src / 'LICENSE', acorn_dst / 'LICENSE')
     subprocess.run(['node', str(loc_src / 'node_modules/terser/bin/terser'),
-                    str(acorn_src / 'dist/acorn.js'), '--mangle',
+                    str(acorn_src / 'dist/acorn.js'), '--compress', '--mangle',
                     '-o', str(acorn_dst / 'dist/acorn.js')], check=True)
 
     # Deduplicate shadowed dictionary keys & minify JSONs losslessly (bit-identical ASAR output)
@@ -86,7 +86,19 @@ def copy_localization(dest_dir):
     sup_slim = {k: v for k, v in sup.items() if k not in base['text'] and k not in rev and not step_strip_re.search(k)}
     rev_slim = {k: v for k, v in rev.items() if not step_strip_re.search(k)}
     payload = json.dumps([base, rev_slim, sup_slim], ensure_ascii=False, separators=(',', ':'))
-    (loc_dst / 'ru.json').write_bytes(payload.encode('utf-8'))
+    # JSON escapes preserve non-CP1251 characters, including surrogate pairs.
+    def escape(match):
+        c = match.group()
+        try:
+            c.encode('cp1251')
+            return c
+        except UnicodeEncodeError:
+            return json.dumps(c)[1:-1]
+    compact = re.sub(r'[^\x00-\x7fА-Яа-яЁё]', escape, payload)
+    encoded = compact.encode('cp1251')
+    if json.loads(encoded.decode('cp1251')) != json.loads(payload):
+        raise ValueError('Dictionary round-trip failed')
+    (loc_dst / 'ru.1251').write_bytes(encoded)
 
 
 def copy_window_icon(source, destination):
@@ -108,11 +120,6 @@ def copy_window_icon(source, destination):
         header.extend(entry + struct.pack('<I', offset))
         offset += len(image)
     destination.write_bytes(header + b''.join(image for _, image in entries))
-
-
-def write_utf8_bom_crlf(path, text):
-    normalized = text.replace('\r\n', '\n').replace('\n', '\r\n')
-    path.write_bytes(b'\xef\xbb\xbf' + normalized.encode('utf-8'))
 
 
 def copy_with_crlf(src, dst, *, bom=False):
@@ -139,7 +146,7 @@ static class Launcher {
     [STAThread]
     static void Main() {
         string dir = AppDomain.CurrentDomain.BaseDirectory;
-        string script = Path.Combine(dir, "Install.ps1");
+        string script = Path.Combine(dir, "Data", "Install.ps1");
         if (!File.Exists(script)) {
             MessageBox.Show("Не найден файл Install.ps1. Полностью распакуйте 7z-архив.", "Russki Antigravity", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
@@ -174,29 +181,18 @@ static class Launcher {
 
 
 def build_windows(arch, staging):
-    win_readme = (
-        'Russki Antigravity — ПРОЧИТАЙ МЕНЯ!\n\n'
-        'Единый комплект: русификатор + патчер на обход региона ассоциации Google-аккаунта\n\n'
-        '1. Полностью распакуйте 7z-архив в отдельную папку.\n'
-        '2. Дважды нажмите «Russki Antigravity.exe» (путь к Antigravity определяется автоматически).\n'
-        '3. Нажмите «Установить» (если Antigravity открыт, установщик предложит закрыть его автоматически) и дождитесь сообщения «Готово».\n\n'
-        'Чтобы вернуть оригинал, запустите «Russki Antigravity.exe» снова и нажмите «Восстановить».\n'
-        f'Этот комплект предназначен для Antigravity {VERSION} и Windows 10 / 11 ({arch.upper()}).\n\n'
-        'Для пользователей из России и Беларуси обычно нужен рабочий VPN.\n'
-        'Успешный вход зависит от Google и не гарантирован.\n'
-    )
     ico = ROOT / 'assets' / 'installer.ico'
     name = f'RUSSKI-ANTIGRAVITY-{VERSION}-Windows-{arch}'
-    stage = staging / name
+    root = staging / name
+    root.mkdir()
+    stage = root / 'Data'
     stage.mkdir()
-    shutil.copy2(ROOT / 'LICENSE', stage / 'LICENSE.txt')
-    shutil.copy2(ROOT / 'NOTICE.md', stage / 'NOTICE.txt')
     shutil.copy2(ROOT / 'release-manifest.json', stage / 'release-manifest.json')
     copy_with_crlf(ROOT / 'installer' / 'Install.ps1', stage / 'Install.ps1', bom=True)
     copy_with_crlf(ROOT / 'installer' / 'Conflicts.ps1', stage / 'Conflicts.ps1', bom=True)
     if ico.is_file():
         copy_window_icon(ico, stage / 'installer.ico')
-    exe_out = stage / 'Russki Antigravity.exe'
+    exe_out = root / 'Russki Antigravity.exe'
     if compile_launcher(exe_out, ico):
         # Check each PNG resource in the actual launcher before packaging.
         data, exe = ico.read_bytes(), exe_out.read_bytes()
@@ -206,10 +202,16 @@ def build_windows(arch, staging):
                 raise RuntimeError(f'Missing launcher icon frame {i}')
     else:
         copy_with_crlf(ROOT / 'installer' / 'УСТАНОВИТЬ.vbs', stage / 'УСТАНОВИТЬ.vbs', bom=False)
-    write_utf8_bom_crlf(stage / 'ПРОЧИТАЙ МЕНЯ!.txt', win_readme)
     copy_localization(stage)
+    loc = stage / 'localization'
+    licenses = [ROOT / 'LICENSE', ROOT / 'NOTICE.md', ROOT / 'licenses/Apache-2.0.txt']
+    bundled = [loc / 'node_modules/acorn/LICENSE', *sorted((loc / 'upstream').glob('*LICENSE.txt'))]
+    texts = [f'--- {path.name} ---\n{path.read_text("utf-8-sig")}' for path in licenses + bundled]
+    (stage / 'LICENSE.txt').write_bytes('\n'.join(texts).encode('utf-8'))
+    for path in bundled:
+        path.unlink()
     temporary = staging / f'{name}.7z'
-    archive(stage, temporary)
+    archive(root, temporary)
     output = RELEASES / f'{name}.7z'
     os.replace(temporary, output)
     return [output]

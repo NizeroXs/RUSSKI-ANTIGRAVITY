@@ -55,9 +55,9 @@ function build(bytes) {
         if (!file) throw new Error(`Missing packed file: ${name}`);
         return file.data.toString('utf8');
     };
-    const bundle = path.join(__dirname, 'ru.json');
+    const bundle = path.join(__dirname, 'ru.1251');
     const [base, reviewed, supplement] = fs.existsSync(bundle)
-        ? readJson('ru.json')
+        ? JSON.parse(new TextDecoder('windows-1251', {fatal:true}).decode(fs.readFileSync(bundle)))
         : [readJson('ru-base.json'), readJson('ru-reviewed.json'), readJson('ru-supplement.json')];
     const dictionary = new Map(Object.entries({...supplement, ...base.text}));
     for (const [k, v] of Object.entries(reviewed)) {
