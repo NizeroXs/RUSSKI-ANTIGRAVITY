@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework
 $xaml = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'mark.xaml'))
-$frames = foreach ($size in 16,24,32,48,64,96,128,256) {
+$frames = foreach ($size in 16,32,48,96,256) {
     $canvas = [Windows.Markup.XamlReader]::Parse($xaml)
     $canvas.Measure([Windows.Size]::new(100,100))
     $canvas.Arrange([Windows.Rect]::new(0,0,100,100))

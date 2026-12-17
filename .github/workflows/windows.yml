@@ -81,15 +81,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }
           $manifest = Get-Content release-manifest.json -Raw -Encoding UTF8 | ConvertFrom-Json
           $version = $manifest.version
-          $expected = @("RUSSKI-ANTIGRAVITY-$version-Windows-x64.zip")
+          $expected = @("RUSSKI-ANTIGRAVITY-$version-Windows-x64.7z")
           $zips = @(Get-ChildItem 'dist/releases' -File | Sort-Object Name)
           if (($zips.Name -join ',') -ne ($expected -join ',')) {
             throw ("Unexpected release assets: " + ($zips.Name -join ', '))
           }
           foreach ($zip in $zips) {
             $tmp = Join-Path $env:RUNNER_TEMP $zip.BaseName
-            Expand-Archive -LiteralPath $zip.FullName -DestinationPath $tmp
-            foreach ($req in @('Install.ps1', 'Conflicts.ps1', 'release-manifest.json', 'УСТАНОВИТЬ.exe', 'installer.ico', 'LICENSE.txt', 'NOTICE.txt', 'ПРОЧИТАЙ МЕНЯ!.txt', 'localization/localize.cjs', 'localization/ru.json.br', 'localization/node_modules/acorn/dist/acorn.js')) {
+            7z x $zip.FullName "-o$tmp" -y
+            if ($LASTEXITCODE) { throw "Extraction failed" }
+            foreach ($req in @('Install.ps1', 'Conflicts.ps1', 'release-manifest.json', 'Russki Antigravity.exe', 'installer.ico', 'LICENSE.txt', 'NOTICE.txt', 'ПРОЧИТАЙ МЕНЯ!.txt', 'localization/localize.cjs', 'localization/ru.json', 'localization/node_modules/acorn/dist/acorn.js')) {
               if (-not (Test-Path -LiteralPath (Join-Path $tmp $req))) { throw "Missing $req in $($zip.Name)" }
             }
             if (Test-Path -LiteralPath (Join-Path $tmp 'runtime/node.exe')) { throw "Unexpected bloated runtime/node.exe in $($zip.Name)" }
@@ -103,5 +104,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release-archives
-          path: dist/releases/*.zip
+          path: dist/releases/*.7z
           if-no-files-found: error

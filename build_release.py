@@ -1,5 +1,4 @@
 from pathlib import Path
-from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 import argparse
 import hashlib
 import json
@@ -46,24 +45,11 @@ def resolve_node_exe(arch, override):
     raise RuntimeError(f'Не найден проверенный Node.js {arch} 24.21.0. Укажите --node-{arch} или NODE_WIN_{arch.upper()}_EXE.')
 
 
-def zipfile_info(name, executable):
-    info = ZipInfo(name)
-    info.create_system = 3
-    info.external_attr = (0o100755 if executable else 0o100644) << 16
-    return info
-
-
-def archive(source, destination, executable_names=()):
-    exec_set = set(executable_names)
-    with ZipFile(destination, 'w', ZIP_DEFLATED, compresslevel=9) as z:
-        for path in sorted(source.rglob('*')):
-            if not path.is_file():
-                continue
-            if '__pycache__' in path.parts or path.name == '.DS_Store':
-                continue
-            name = path.relative_to(source).as_posix()
-            info = zipfile_info(name, name in exec_set)
-            z.writestr(info, path.read_bytes(), compress_type=ZIP_DEFLATED, compresslevel=9)
+def archive(source, destination):
+    tool = os.getenv('SEVENZIP') or shutil.which('7z') or r'C:\Program Files-Zipz.exe'
+    # Keep text in a single adaptive model. No runtime codec is needed.
+    subprocess.run([tool, 'a', '-t7z', '-mx9', '-ms=on', '-m0=PPMd:mem=128m:o=16',
+                    '-mtm=off', str(destination), '.'], cwd=source, check=True)
 
 
 def copy_localization(dest_dir):
@@ -85,7 +71,9 @@ def copy_localization(dest_dir):
     (acorn_dst / 'dist').mkdir(parents=True, exist_ok=True)
     shutil.copy2(acorn_src / 'package.json', acorn_dst / 'package.json')
     shutil.copy2(acorn_src / 'LICENSE', acorn_dst / 'LICENSE')
-    shutil.copy2(acorn_src / 'dist' / 'acorn.js', acorn_dst / 'dist' / 'acorn.js')
+    subprocess.run(['node', str(loc_src / 'node_modules/terser/bin/terser'),
+                    str(acorn_src / 'dist/acorn.js'), '--mangle',
+                    '-o', str(acorn_dst / 'dist/acorn.js')], check=True)
 
     # Deduplicate shadowed dictionary keys & minify JSONs losslessly (bit-identical ASAR output)
     step_strip_re = re.compile(r'^(?:explored|exploring|edited|editing)(?:,\s*|\s+(?:files?|artifacts?))|\bran commands?,', re.I)
@@ -97,17 +85,8 @@ def copy_localization(dest_dir):
     base['text'] = {k: v for k, v in base['text'].items() if k not in rev and not step_strip_re.search(k)}
     sup_slim = {k: v for k, v in sup.items() if k not in base['text'] and k not in rev and not step_strip_re.search(k)}
     rev_slim = {k: v for k, v in rev.items() if not step_strip_re.search(k)}
-    # Compress all three dictionaries together. Only the installer decodes this file.
-    payload = json.dumps([base, rev_slim, sup_slim], ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-    compressor = """
-        const fs = require('node:fs');
-        const zlib = require('node:zlib');
-        const data = zlib.brotliCompressSync(fs.readFileSync(0), {
-            params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 }
-        });
-        fs.writeFileSync(process.argv[1], data);
-    """
-    subprocess.run(['node', '-e', compressor, str(loc_dst / 'ru.json.br')], input=payload, check=True)
+    payload = json.dumps([base, rev_slim, sup_slim], ensure_ascii=False, separators=(',', ':'))
+    (loc_dst / 'ru.json').write_bytes(payload.encode('utf-8'))
 
 
 def copy_window_icon(source, destination):
@@ -162,7 +141,7 @@ static class Launcher {
         string dir = AppDomain.CurrentDomain.BaseDirectory;
         string script = Path.Combine(dir, "Install.ps1");
         if (!File.Exists(script)) {
-            MessageBox.Show("Не найден файл Install.ps1. Полностью распакуйте ZIP-архив.", "Russki Antigravity", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show("Не найден файл Install.ps1. Полностью распакуйте 7z-архив.", "Russki Antigravity", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         var psi = new ProcessStartInfo();
@@ -198,10 +177,10 @@ def build_windows(arch, staging):
     win_readme = (
         'Russki Antigravity — ПРОЧИТАЙ МЕНЯ!\n\n'
         'Единый комплект: русификатор + патчер на обход региона ассоциации Google-аккаунта\n\n'
-        '1. Полностью распакуйте ZIP-архив в отдельную папку.\n'
-        '2. Дважды нажмите «УСТАНОВИТЬ.exe» (путь к Antigravity определяется автоматически).\n'
+        '1. Полностью распакуйте 7z-архив в отдельную папку.\n'
+        '2. Дважды нажмите «Russki Antigravity.exe» (путь к Antigravity определяется автоматически).\n'
         '3. Нажмите «Установить» (если Antigravity открыт, установщик предложит закрыть его автоматически) и дождитесь сообщения «Готово».\n\n'
-        'Чтобы вернуть оригинал, запустите «УСТАНОВИТЬ.exe» снова и нажмите «Восстановить».\n'
+        'Чтобы вернуть оригинал, запустите «Russki Antigravity.exe» снова и нажмите «Восстановить».\n'
         f'Этот комплект предназначен для Antigravity {VERSION} и Windows 10 / 11 ({arch.upper()}).\n\n'
         'Для пользователей из России и Беларуси обычно нужен рабочий VPN.\n'
         'Успешный вход зависит от Google и не гарантирован.\n'
@@ -217,17 +196,21 @@ def build_windows(arch, staging):
     copy_with_crlf(ROOT / 'installer' / 'Conflicts.ps1', stage / 'Conflicts.ps1', bom=True)
     if ico.is_file():
         copy_window_icon(ico, stage / 'installer.ico')
-    exec_names = ()
-    exe_out = stage / 'УСТАНОВИТЬ.exe'
-    if compile_launcher(exe_out, ico if ico.is_file() else None):
-        exec_names = ('УСТАНОВИТЬ.exe',)
+    exe_out = stage / 'Russki Antigravity.exe'
+    if compile_launcher(exe_out, ico):
+        # Check each PNG resource in the actual launcher before packaging.
+        data, exe = ico.read_bytes(), exe_out.read_bytes()
+        for i in range(struct.unpack_from('<H', data, 4)[0]):
+            size, offset = struct.unpack_from('<II', data, 14 + i * 16)
+            if data[offset:offset + size] not in exe:
+                raise RuntimeError(f'Missing launcher icon frame {i}')
     else:
         copy_with_crlf(ROOT / 'installer' / 'УСТАНОВИТЬ.vbs', stage / 'УСТАНОВИТЬ.vbs', bom=False)
     write_utf8_bom_crlf(stage / 'ПРОЧИТАЙ МЕНЯ!.txt', win_readme)
     copy_localization(stage)
-    temporary = staging / f'{name}.zip'
-    archive(stage, temporary, executable_names=exec_names)
-    output = RELEASES / f'{name}.zip'
+    temporary = staging / f'{name}.7z'
+    archive(stage, temporary)
+    output = RELEASES / f'{name}.7z'
     os.replace(temporary, output)
     return [output]
 
@@ -251,8 +234,8 @@ def main():
         for arch in arches:
             outputs.extend(build_windows(arch, stage))
         print('Release files built in', RELEASES)
-        for zip_path in outputs:
-            print(f'{sha256(zip_path)}  {zip_path.name} ({zip_path.stat().st_size} bytes)')
+        for archive_path in outputs:
+            print(f'{sha256(archive_path)}  {archive_path.name} ({archive_path.stat().st_size} bytes)')
     finally:
         if stage.is_symlink() or stage.resolve().parent != DIST.resolve() or not stage.name.startswith('release-build-'):
             raise RuntimeError(f'Отказ от удаления неожиданного пути: {stage}')

@@ -1,5 +1,8 @@
 {
   "dependencies": {
     "acorn": "8.15.0"
+  },
+  "devDependencies": {
+    "terser": "5.44.1"
   }
 }
