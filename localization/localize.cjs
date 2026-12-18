@@ -235,6 +235,29 @@ function build(bytes) {
             ],
         },
         patterns: [
+            {id:'computerThink2420', pattern:"^Using computer · Thinking \\((\\d+)s\\)…$", template:'Управление компьютером · Обдумываю ({1} с)…'},
+            {id:'computerAppThinkTime2420', pattern:"^Using computer · (.+) · Thinking \\((\\d+)s\\)…$", template:'Управление компьютером · {1} · Обдумываю ({2} с)…'},
+            {id:'computerAppThink2420', pattern:"^Using computer · (.+) · Thinking…$", template:'Управление компьютером · {1} · Обдумываю…'},
+            {id:'computerTime2420', pattern:"^Using computer \\((\\d+)s\\)$", template:'Управление компьютером ({1} с)'},
+            {id:'computerAction2420', pattern:"^Using computer · (.+) \\((\\d+)s\\)$", template:'Управление компьютером · {1} ({2} с)'},
+            {id:'computerApp2420', pattern:"^Using computer · (.+)$", template:'Управление компьютером · {1}'},
+            {id:'connectedMin2420', pattern:"^Connected (\\d+) min ago$", template:'Подключено {1} мин назад'},
+            {id:'connectedHour2420', pattern:"^Connected (\\d+) hr ago$", template:'Подключено {1} ч назад'},
+            {id:'devices2420', pattern:"^(\\d+) remote devices? connected$", template:'Подключено устройств: {1}'},
+            {id:'unpair2420', pattern:"^Unpair (.+) \\((.+)\\)$", template:'Отвязать {1} ({2})'},
+            {id:'headerName2420', pattern:"^Header (\\d+) name$", template:'Имя заголовка {1}'},
+            {id:'headerValue2420', pattern:"^Header (\\d+) value$", template:'Значение заголовка {1}'},
+            {id:'removeHeader2420', pattern:"^Remove header (\\d+)$", template:'Удалить заголовок {1}'},
+            {id:'mcpFail2420', pattern:"^Added (.+), but it failed to start$", template:'Сервер {1} добавлен, но не запустился'},
+            {id:'pluginCount2420', pattern:"^Updated (\\d+) plugins?$", template:'Обновлено плагинов: {1}'},
+            {id:'pluginUpdates2420', pattern:"^(\\d+) plugin updates? available$", template:'Доступно обновлений плагинов: {1}'},
+            {id:'zip2420', pattern:"^Zipping (.+)…$", template:'Архивация папки «{1}»…'},
+            {id:'version2420', pattern:"^New version (\\d[\\w.\\-]*)$", template:'Новая версия {1}'},
+            {id:'allowMin2420', pattern:"^Allow for (\\d+) minutes?$", template:'Разрешить на {1} мин'},
+            {id:'allowHr2420', pattern:"^Allow for (\\d+) hours?$", template:'Разрешить на {1} ч'},
+            {id:'plugSetup2420', pattern:"^Setup required to finish updating (.+)$", template:'Чтобы завершить обновление {1}, нужна настройка'},
+            {id:'automation2420', pattern:"^Open (.+) automation details$", template:'Открыть сведения об автоматизации «{1}»'},
+            {id:'serverUrl2420', pattern:"^An MCP server with this URL is already configured: (.+)$", template:'MCP-сервер с этим URL уже настроен: {1}'},
             {id:'yourPlanFixed240', pattern:'^Your plan:\\s*(.+)$', flags:'i', template:'Ваш тариф: {1}', replace:{1:'localPlanSuffix240'}},
             {id:'homeGreeting235', pattern:"^Good to see you, (.+?)[.!] What[’']s next\\?$", template:'Рады вас видеть, {1}. Чем займёмся?'},
             {id:'homeBuild235', pattern:'^Hey (.+?), what should we build today\\?$', template:'Привет, {1}! Что сегодня создадим?'},
@@ -733,6 +756,15 @@ function localMenuLabelMatches(label, original) {
     menuJs = replaceAnchor(menuJs, 'item.label === submenuLabel', 'localMenuLabelMatches(item.label, submenuLabel)');
     menuJs = replaceAnchor(menuJs, '    electron_1.Menu.setApplicationMenu(menu);', '    translateLocalMenu(menu);\n    electron_1.Menu.setApplicationMenu(menu);', 2);
     put('dist/menu.js', menuJs + menuFragment);
+
+    // Only change visible text. Keep the requesting origin and deny-by-default behavior.
+    const browser = 'dist/webviewBrowser.js';
+    put(browser, replaceAnchors(archive.packed.get(browser).data.toString('utf8'), [
+        ["buttons: ['Allow', 'Block']", "buttons: ['Разрешить', 'Заблокировать']"],
+        ["title: 'Clipboard access'", "title: 'Доступ к буферу обмена'"],
+        ['message: `${origin} wants to read your clipboard.`', 'message: `Сайт ${origin} запрашивает доступ на чтение буфера обмена.`'],
+        ["detail: 'Only allow clipboard access if you expect this site to paste text or data.'", "detail: 'Разрешайте доступ, только если ожидаете, что этот сайт вставит текст или другие данные.'"],
+    ]));
 
     for (const [name, original] of archive.packed) {
         if (!nativeFiles.test(name)) continue;

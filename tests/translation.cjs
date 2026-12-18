@@ -13,8 +13,23 @@ function engine(asar) {
   const part=preload.slice(preload.indexOf('/* antigravity-i18n:begin */'),preload.indexOf('/* antigravity-i18n:end */'));
   return vm.runInNewContext(part+'\nglobalThis.test={translateString,agPatternCache}; test;', {document:{readyState:'loading',addEventListener(){}},performance});
 }
-const now=engine(readAsar(bytes));
+const archive=readAsar(bytes);
+const browser=archive.packed.get('dist/webviewBrowser.js').data.toString();
+assert.match(browser,/buttons: \['Разрешить', 'Заблокировать'\],\s*defaultId: 1,\s*cancelId: 1,\s*noLink: true,\s*title: 'Доступ к буферу обмена'/);
+assert.ok(browser.includes('Сайт ${origin} запрашивает доступ на чтение буфера обмена.'));
+const now=engine(archive);
 const cases=[
+  ['<1m','<1 мин'],
+  ["Pair a new device", "Привязать новое устройство"],
+  ["Settings → Permissions", "Настройки → Разрешения"],
+  ["Remote Control settings", "Настройки удалённого управления"],
+  ["Using computer · Chrome · Thinking (7s)…", "Управление компьютером · Chrome · Обдумываю (7 с)…"],
+  ["Updated 4 plugins", "Обновлено плагинов: 4"],
+  ["Header 3 name", "Имя заголовка 3"],
+  ["Connected 5 min ago", "Подключено 5 мин назад"],
+  ["Allow for 2 hours", "Разрешить на 2 ч"],
+  ["Creating worktree", "Создание рабочего дерева Git"],
+  ["Native audio dictation", "Диктовка с передачей аудио"],
   ['Refresh plan and quota','Обновить тариф и квоту'],
   ['Refresh models','Обновить список моделей'],
   ['Your models and quota now reflect your new plan.','Список моделей и квота обновлены по новому тарифу.'],

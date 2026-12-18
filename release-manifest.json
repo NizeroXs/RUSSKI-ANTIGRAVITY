@@ -1,13 +1,13 @@
 {
-  "version": "2.41.2",
-  "app_asar_original_sha256": "e15441600d9bcd1e4237c83eed0981a77425f7ff1a51335685e08fb82e8bfe63",
-  "app_asar_russian_sha256": "a9f471e555b200ed978fd0310b8c8aa603e5de6b206f45128ade9917d31587a3",
+  "version": "2.42.0",
+  "app_asar_original_sha256": "bbf8e02cfd449ce29ea0f3276dfc536150321ea5c385bf1d95a436a464961d05",
+  "app_asar_russian_sha256": "626cf640ce1d8fc67912b176eb67b55687b703bb4f86a8aaa59b0e38bacc705a",
   "app_asar_prev_russian_sha256": [],
   "region_replacements": 25,
   "windows": {
     "x64": {
-      "server_original_sha256": "6abd0be88f7091548d910f92d66f6d258531872d4f0e8c903748818f00ef8af3",
-      "server_patched_sha256": "557dd65912a1885d6b28adc9a60e3bc9bc9d895a39b33b6a47f3bd24b3391ea4",
+      "server_original_sha256": "2d697d329d0653b2cc0252898e2bf59e877d977aa9e53e554c89f8a6dc91073c",
+      "server_patched_sha256": "51616025d4c0f8cbcf037f8c1a987437f4d68bbf9da06aae8d2048287e9de997",
       "node_sha256": "ba4e6d110e8c1592a1ecd390f6b05f3da124b13871a5be62b341a07a853c6c32"
     }
   }
