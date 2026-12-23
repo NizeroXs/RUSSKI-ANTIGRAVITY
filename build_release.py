@@ -48,7 +48,7 @@ def resolve_node_exe(arch, override):
 def archive(source, destination):
     tool = os.getenv('SEVENZIP') or shutil.which('7z') or r'C:\Program Files\7-Zip\7z.exe'
     # Keep text in a single adaptive model. No runtime codec is needed.
-    subprocess.run([tool, 'a', '-t7z', '-mx9', '-ms=on', '-m0=PPMd:mem=128m:o=17',
+    subprocess.run([tool, 'a', '-t7z', '-mx9', '-ms=on', '-m0=PPMd:mem=128m:o=16',
                     '-mtm=off', str(destination), '.'], cwd=source, check=True)
 
 

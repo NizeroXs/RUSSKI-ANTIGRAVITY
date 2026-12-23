@@ -19,6 +19,21 @@ assert.match(browser,/buttons: \['Разрешить', 'Заблокироват
 assert.ok(browser.includes('Сайт ${origin} запрашивает доступ на чтение буфера обмена.'));
 const now=engine(archive);
 const cases=[
+  ["Response Language", "Язык ответов"],
+  ["Memory", "Память"],
+  ["Marketplaces", "Каталоги плагинов"],
+  ["Daily Limit Remaining", "Остаток дневного лимита"],
+  ["Your daily limit refreshes in 2 hours, 5 minutes.", "Дневной лимит восстановится через 2 ч, 5 мин."],
+  ["Your daily limit refreshes in less than a minute.", "Дневной лимит восстановится меньше чем через минуту."],
+  ["Comment on demo. Open", "Комментарий к «demo». Открыть"],
+  ["5 comments on demo", "Комментарии к «demo»: 5"],
+  ["Rules (8)", "Правила (8)"],
+  ["Plugins (12)", "Плагины (12)"],
+  ["Change permissions on PC", "Изменить разрешения на компьютере «PC»"],
+  ["Video: \"clip\"", "Видео: «clip»"],
+  ["Select workspace, current: Lab (local)", "Выбрать рабочую область. Сейчас выбрана Lab (local)"],
+  ["5 selected", "Выбрано: 5"],
+  ["Import from Editor", "Импортировать из Editor"],
   ["Refresh quota and credits data", "Обновить данные о лимитах и кредитах ИИ"],
   ["Generations", "Генерации"],
   ["Imported 1 cookie from Chrome and reloaded example.org.", "Из Chrome импортировано файлов cookie: 1. Страница example.org перезагружена."],
