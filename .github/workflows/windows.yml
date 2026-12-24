@@ -73,7 +73,7 @@ jobs:
           if (@($scanResult.Candidates | Where-Object Id -eq '102').Count -ne 0) { throw 'Unrelated ag_dns.exe process included' }
           if (@($scanResult.Candidates | Where-Object Id -eq 'unrelated').Count -ne 0) { throw 'Unrelated DNS rule included' }
           if (@($scanResult.Warnings | Where-Object { $_ -match 'PID 101' }).Count -ne 1) { throw 'Expected process warning missing' }
-      - name: Build and inspect unified Windows archive
+      - name: Build and inspect both Windows archives
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -81,7 +81,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }
           $manifest = Get-Content release-manifest.json -Raw -Encoding UTF8 | ConvertFrom-Json
           $version = $manifest.version
-          $expected = @("RUSSKI-ANTIGRAVITY-$version-Windows-x64-RU-only.7z", "RUSSKI-ANTIGRAVITY-$version-Windows-x64.7z")
+          $expected = @("RUSSKI-ANTIGRAVITY-$version-Windows-x64-Patch-only.7z", "RUSSKI-ANTIGRAVITY-$version-Windows-x64.7z")
           $zips = @(Get-ChildItem 'dist/releases' -File | Sort-Object Name)
           if (($zips.Name -join ',') -ne ($expected -join ',')) {
             throw ("Unexpected release assets: " + ($zips.Name -join ', '))
@@ -92,20 +92,26 @@ jobs:
             if ($LASTEXITCODE) { throw "Extraction failed" }
             if (!(Test-Path (Join-Path $tmp 'Russki Antigravity.exe'))) { throw 'Launcher missing' }
             $tmp = Join-Path $tmp 'Data'
-            foreach ($req in @('Install.ps1', 'release-manifest.json', 'installer.ico', 'LICENSE.txt', 'localization/localize.cjs', 'localization/ru.1251', 'localization/node_modules/acorn/dist/acorn.js')) {
+            foreach ($req in @('Install.ps1', 'release-manifest.json', 'installer.ico', 'LICENSE.txt', 'Conflicts.ps1')) {
               if (-not (Test-Path -LiteralPath (Join-Path $tmp $req))) { throw "Missing $req in $($zip.Name)" }
             }
             if (Test-Path -LiteralPath (Join-Path $tmp 'runtime/node.exe')) { throw "Unexpected bloated runtime/node.exe in $($zip.Name)" }
-            $only = $zip.Name.EndsWith('-RU-only.7z')
+            $only = $zip.Name.EndsWith('-Patch-only.7z')
             $src = Get-Content (Join-Path $tmp 'Install.ps1') -Raw
-            if ($only -eq (Test-Path (Join-Path $tmp 'Conflicts.ps1'))) { throw 'Wrong scanner variant' }
-            if ($only -eq ($src.Contains('[RegionPatch]::Apply'))) { throw 'Wrong patch variant' }
-            if ($only -and $src -match 'Replace-File .*\$server|Save-Original \$server') { throw 'Server write in RU-only' }
+            if (!$src.Contains('[RegionPatch]::Apply')) { throw 'Missing region patch' }
+            if ($only -eq (Test-Path (Join-Path $tmp 'localization'))) { throw 'Wrong localization payload' }
+            if ($only -ne $src.Contains('$WithRussian = $false')) { throw 'Wrong language mode' }
+            if (!$src.Contains('if ($Russian -and $isKnownRussianAsar)')) { throw 'Unsafe language restore' }
             $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseInput($src,[ref]$null,[ref]$errors)
             if ($errors.Count) { throw $errors[0] }
-            node --check (Join-Path $tmp 'localization/localize.cjs')
-            if ($LASTEXITCODE -ne 0) { throw "localize.cjs syntax check failed in $($zip.Name)" }
+            if (!$only) {
+              foreach ($file in @('ru.1251','node_modules/acorn/dist/acorn.js')) {
+                if (!(Test-Path (Join-Path $tmp "localization/$file"))) { throw "Missing $file" }
+              }
+              node --check (Join-Path $tmp 'localization/localize.cjs')
+              if ($LASTEXITCODE -ne 0) { throw "localize.cjs syntax check failed in $($zip.Name)" }
+            }
             powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File tests/glass.ps1 -Kit $tmp
             if ($LASTEXITCODE -ne 0) { throw "Glass renderer check failed" }
             $bundledManifestHash = (Get-FileHash -LiteralPath (Join-Path $tmp 'release-manifest.json')).Hash

@@ -180,29 +180,19 @@ static class Launcher {
         cs_file.unlink(missing_ok=True)
 
 
-def language_only(stage, src):
-    """Strip the full edition's server operations and conflict scanner at build time."""
-    path = stage / 'Install.ps1'
-    src = re.sub(r'(?ms)^# BEGIN FULL\n.*?^# END FULL\n', '', src)
-    src = re.sub(r'(?m)^# RU ', '', src)
-    for old, new in [
-        ('Старые патчи', 'О переводе'),
-        ('Поиск прошлых установленных патчеров на Antigravity', 'Что меняет русификатор'),
-        ('Можно установить патч и русский язык.', 'Можно установить русский язык.'),
-        ('установкой патча', 'установкой перевода'),
-        ('Исходные файлы Antigravity восстановлены.', 'Исходный интерфейс Antigravity восстановлен.'),
-        ('Оригинальные файлы Antigravity уже установлены.', 'Исходный интерфейс уже установлен.'),
-        ('[bool]$WithRussian', '$true'),
-        ('Можно установить патч региона.', 'Можно установить русский язык.'),
-        ('Применение регионального патча…', 'Установка перевода…'),
-    ]:
-        src = src.replace(old, new)
-    for token in ('# BEGIN FULL', '# END FULL', 'RegionPatch]', 'Select-RegionBuild',
-                  'Conflicts.ps1', '$stagedServer', '$savedServer', '$server -Destination'):
-        if token in src:
-            raise ValueError(f'Unexpected code in language-only kit: {token}')
-    path.write_bytes(src.replace('\n', '\r\n').encode('utf-8-sig'))
-    (stage / 'Conflicts.ps1').unlink()
+def patch_only(stage, source):
+    # Force region-only mode even if an older launcher passes -WithRussian.
+    source = source.replace("$ErrorActionPreference = 'Stop'", "$WithRussian = $false\n$ErrorActionPreference = 'Stop'", 1)
+    source = source.replace("'Патч региона'", "'Только патч региона'")
+    source = source.replace("Исходные файлы Antigravity восстановлены.", "Патч региона снят. Язык интерфейса сохранён.")
+    source = source.replace("Оригинальные файлы Antigravity уже установлены.", "Патч региона не установлен.")
+    start = source.index('        if ($Russian -and $currentAsar -ne')
+    end = source.index('        if ((Get-FileSha256 $server) -ne $currentRegion', start)
+    source = source[:start] + source[end:]
+    if '$WithRussian = $false' not in source or 'localize.cjs' in source:
+        raise ValueError('Invalid patch-only installer')
+    (stage / 'Install.ps1').write_bytes(source.replace('\n', '\r\n').encode('utf-8-sig'))
+    shutil.rmtree(stage / 'localization')
 
 
 def build_windows(arch, staging):
@@ -237,17 +227,15 @@ def build_windows(arch, staging):
         path.unlink()
     script = stage / 'Install.ps1'
     source = script.read_text('utf-8-sig')
-    full = re.sub(r'(?m)^# (?:BEGIN FULL|END FULL|RU .*?)\n', '', source)
-    script.write_bytes(full.replace('\n', '\r\n').encode('utf-8-sig'))
     temporary = staging / f'{name}.7z'
     archive(root, temporary)
     output = RELEASES / f'{name}.7z'
     os.replace(temporary, output)
-    language_only(stage, source)
-    ru_output = RELEASES / f'{name}-RU-only.7z'
-    archive(root, temporary, order=17)
-    os.replace(temporary, ru_output)
-    return [output, ru_output]
+    patch_only(stage, source)
+    patch_output = RELEASES / f'{name}-Patch-only.7z'
+    archive(root, temporary, order=18)
+    os.replace(temporary, patch_output)
+    return [output, patch_output]
 
 
 def main():
