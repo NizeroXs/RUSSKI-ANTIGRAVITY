@@ -45,10 +45,10 @@ def resolve_node_exe(arch, override):
     raise RuntimeError(f'Не найден проверенный Node.js {arch} 24.21.0. Укажите --node-{arch} или NODE_WIN_{arch.upper()}_EXE.')
 
 
-def archive(source, destination):
+def archive(source, destination, order=16):
     tool = os.getenv('SEVENZIP') or shutil.which('7z') or r'C:\Program Files\7-Zip\7z.exe'
     # Keep text in a single adaptive model. No runtime codec is needed.
-    subprocess.run([tool, 'a', '-t7z', '-mx9', '-ms=on', '-m0=PPMd:mem=128m:o=16',
+    subprocess.run([tool, 'a', '-t7z', '-mx9', '-ms=on', f'-m0=PPMd:mem=128m:o={order}',
                     '-mtm=off', str(destination), '.'], cwd=source, check=True)
 
 
@@ -180,6 +180,31 @@ static class Launcher {
         cs_file.unlink(missing_ok=True)
 
 
+def language_only(stage, src):
+    """Strip the full edition's server operations and conflict scanner at build time."""
+    path = stage / 'Install.ps1'
+    src = re.sub(r'(?ms)^# BEGIN FULL\n.*?^# END FULL\n', '', src)
+    src = re.sub(r'(?m)^# RU ', '', src)
+    for old, new in [
+        ('Старые патчи', 'О переводе'),
+        ('Поиск прошлых установленных патчеров на Antigravity', 'Что меняет русификатор'),
+        ('Можно установить патч и русский язык.', 'Можно установить русский язык.'),
+        ('установкой патча', 'установкой перевода'),
+        ('Исходные файлы Antigravity восстановлены.', 'Исходный интерфейс Antigravity восстановлен.'),
+        ('Оригинальные файлы Antigravity уже установлены.', 'Исходный интерфейс уже установлен.'),
+        ('[bool]$WithRussian', '$true'),
+        ('Можно установить патч региона.', 'Можно установить русский язык.'),
+        ('Применение регионального патча…', 'Установка перевода…'),
+    ]:
+        src = src.replace(old, new)
+    for token in ('# BEGIN FULL', '# END FULL', 'RegionPatch]', 'Select-RegionBuild',
+                  'Conflicts.ps1', '$stagedServer', '$savedServer', '$server -Destination'):
+        if token in src:
+            raise ValueError(f'Unexpected code in language-only kit: {token}')
+    path.write_bytes(src.replace('\n', '\r\n').encode('utf-8-sig'))
+    (stage / 'Conflicts.ps1').unlink()
+
+
 def build_windows(arch, staging):
     ico = ROOT / 'assets' / 'installer.ico'
     name = f'RUSSKI-ANTIGRAVITY-{VERSION}-Windows-{arch}'
@@ -210,11 +235,19 @@ def build_windows(arch, staging):
     (stage / 'LICENSE.txt').write_bytes('\n'.join(texts).encode('utf-8'))
     for path in bundled:
         path.unlink()
+    script = stage / 'Install.ps1'
+    source = script.read_text('utf-8-sig')
+    full = re.sub(r'(?m)^# (?:BEGIN FULL|END FULL|RU .*?)\n', '', source)
+    script.write_bytes(full.replace('\n', '\r\n').encode('utf-8-sig'))
     temporary = staging / f'{name}.7z'
     archive(root, temporary)
     output = RELEASES / f'{name}.7z'
     os.replace(temporary, output)
-    return [output]
+    language_only(stage, source)
+    ru_output = RELEASES / f'{name}-RU-only.7z'
+    archive(root, temporary, order=17)
+    os.replace(temporary, ru_output)
+    return [output, ru_output]
 
 
 def main():

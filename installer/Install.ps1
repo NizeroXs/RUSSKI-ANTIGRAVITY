@@ -1698,6 +1698,7 @@ function Get-FileSha256([string]$Path) {
     }
 }
 
+# BEGIN FULL
 function Select-RegionBuild([string]$Server, [string]$ServerHash = '') {
     $hash = if ([string]::IsNullOrWhiteSpace($ServerHash)) { Get-FileSha256 $Server } else { $ServerHash }
     foreach ($build in $script:RegionBuilds) {
@@ -1709,6 +1710,7 @@ function Select-RegionBuild([string]$Server, [string]$ServerHash = '') {
     }
     throw "Региональный компонент отличается от проверенных сборок $($script:ExpectedVersion)."
 }
+# END FULL
 
 function Test-AntigravityDir([string]$Dir) {
     if ([string]::IsNullOrWhiteSpace($Dir)) { return $false }
@@ -1938,24 +1940,35 @@ function Remove-Work([string]$Path) {
 
 function Invoke-PatchInstall([string]$TargetApp, [bool]$Russian, [string]$KitRoot) {
     $t = Test-AppTarget $TargetApp
+# BEGIN FULL
     $server = $t.Server
+# END FULL
     $asar = $t.Asar
+# BEGIN FULL
     $currentRegion = Select-RegionBuild $server
+# END FULL
     $backup = Get-BackupDir $TargetApp
 
+# BEGIN FULL
     if ($currentRegion -notin @($script:RegionOriginal, $script:RegionPatched)) {
         throw "Региональный компонент отличается от проверенной версии $($script:ExpectedVersion)."
     }
+# END FULL
     $currentAsar = Get-FileSha256 $asar
     if ($Russian -and $currentAsar -notin (@($script:AsarOriginal) + $script:KnownRussianAsars)) {
         throw "Файл интерфейса (app.asar) отличается от проверенной версии $($script:ExpectedVersion)."
     }
 
+# BEGIN FULL
     Test-WriteAccess @((Split-Path -Parent $server), (Split-Path -Parent $asar))
+# END FULL
+# RU     Test-WriteAccess @((Split-Path -Parent $asar))
     New-Item -ItemType Directory -Force -Path $backup | Out-Null
 
+# BEGIN FULL
     $originalServer = Join-Path $backup 'language_server.original'
     Save-Original $server $originalServer $script:RegionOriginal 'language_server.exe'
+# END FULL
 
     $originalAsar = Join-Path $backup 'app.asar.original'
     if ($Russian) {
@@ -1965,6 +1978,7 @@ function Invoke-PatchInstall([string]$TargetApp, [bool]$Russian, [string]$KitRoo
     $work = Join-Path ([IO.Path]::GetTempPath()) ('agy-ru-' + [guid]::NewGuid().ToString())
     New-Item -ItemType Directory -Path $work | Out-Null
     try {
+# BEGIN FULL
         $stagedServer = Join-Path $work 'language_server.patched'
         $data = [IO.File]::ReadAllBytes($originalServer)
         if (-not ('RegionPatch' -as [Type])) {
@@ -1995,6 +2009,7 @@ public static class RegionPatch {
         }
         [IO.File]::WriteAllBytes($stagedServer, $data)
         if ((Get-FileSha256 $stagedServer) -ne $script:RegionPatched) { throw 'Результат регионального патча не прошёл проверку.' }
+# END FULL
 
         $stagedAsar = $null
         if ($Russian -and $currentAsar -ne $script:AsarRussian) {
@@ -2058,56 +2073,76 @@ public static class RegionPatch {
             if ((Get-FileSha256 $stagedAsar) -ne $script:AsarRussian) { throw 'Результат сборки перевода не прошёл проверку.' }
         }
 
+# BEGIN FULL
         if ((Get-FileSha256 $server) -ne $currentRegion -or (Get-FileSha256 $asar) -ne $currentAsar) {
+# END FULL
+# RU         if ((Get-FileSha256 $asar) -ne $currentAsar) {
             throw 'Файлы программы изменились во время подготовки. Повторите установку.'
         }
 
+# BEGIN FULL
         $rollbackServer = Join-Path $work 'server.rollback'
         Copy-Item -LiteralPath $server -Destination $rollbackServer
+# END FULL
         $rollbackAsar = Join-Path $work 'asar.rollback'
         if ($stagedAsar) { Copy-Item -LiteralPath $asar -Destination $rollbackAsar }
 
         try {
             if ($stagedAsar -and $currentAsar -ne $script:AsarRussian) { Replace-File $stagedAsar $asar }
+# BEGIN FULL
             if ($currentRegion -ne $script:RegionPatched) { Replace-File $stagedServer $server }
+# END FULL
         } catch {
             if ($stagedAsar -and (Test-Path -LiteralPath $rollbackAsar)) { Replace-File $rollbackAsar $asar }
+# BEGIN FULL
             Replace-File $rollbackServer $server
+# END FULL
             throw
         }
     } finally {
         Remove-Work $work
     }
 
+# BEGIN FULL
     if ($Russian) { return 'Патч региона и русский перевод установлены. Можно открыть Antigravity.' }
     if ($currentAsar -in $script:KnownRussianAsars) {
         return 'Региональный патч установлен (установленный ранее русский перевод сохранён).'
     }
     return 'Региональный патч установлен. Можно открыть Antigravity.'
+# END FULL
+# RU     return 'Русский интерфейс установлен. Можно открыть Antigravity.'
 }
 
 function Invoke-PatchRestore([string]$TargetApp, [bool]$Russian) {
     $t = Test-AppTarget $TargetApp
+# BEGIN FULL
     $server = $t.Server
+# END FULL
     $asar = $t.Asar
+# BEGIN FULL
     $s = Select-RegionBuild $server
+# END FULL
     $backup = Get-BackupDir $TargetApp
 
+# BEGIN FULL
     if ($s -notin @($script:RegionOriginal, $script:RegionPatched)) {
         throw "Региональный компонент отличается от проверенной версии $($script:ExpectedVersion)."
     }
+# END FULL
     $a = Get-FileSha256 $asar
     $isKnownRussianAsar = ($a -in $script:KnownRussianAsars)
     if ($Russian -and $a -ne $script:AsarOriginal -and -not $isKnownRussianAsar) {
         throw "Файл интерфейса отличается от проверенной версии $($script:ExpectedVersion)."
     }
 
+# BEGIN FULL
     $savedServer = Join-Path $backup 'language_server.original'
     if ($s -ne $script:RegionOriginal) {
         if (!(Test-Path -LiteralPath $savedServer) -or (Get-FileSha256 $savedServer) -ne $script:RegionOriginal) {
             throw 'Исходный региональный компонент не найден в резервных копиях.'
         }
     }
+# END FULL
 
     $savedAsar = Join-Path $backup 'app.asar.original'
     $restoreAsar = $false
@@ -2125,22 +2160,34 @@ function Invoke-PatchRestore([string]$TargetApp, [bool]$Russian) {
         }
     }
 
+# BEGIN FULL
     if ($s -eq $script:RegionOriginal -and -not $restoreAsar) {
+# END FULL
+# RU     if (-not $restoreAsar) {
         return 'Оригинальные файлы Antigravity уже установлены.'
     }
 
+# BEGIN FULL
     Test-WriteAccess @((Split-Path -Parent $server), (Split-Path -Parent $asar))
+# END FULL
+# RU     Test-WriteAccess @((Split-Path -Parent $asar))
     $work = Join-Path ([IO.Path]::GetTempPath()) ('agy-restore-' + [guid]::NewGuid().ToString())
     New-Item -ItemType Directory -Path $work | Out-Null
     try {
+# BEGIN FULL
         Copy-Item -LiteralPath $server -Destination (Join-Path $work 'server')
+# END FULL
         if ($restoreAsar) { Copy-Item -LiteralPath $asar -Destination (Join-Path $work 'asar') }
         try {
             if ($restoreAsar) { Replace-File $savedAsar $asar }
+# BEGIN FULL
             if ($s -ne $script:RegionOriginal) { Replace-File $savedServer $server }
+# END FULL
         } catch {
             if ($restoreAsar) { Replace-File (Join-Path $work 'asar') $asar }
+# BEGIN FULL
             Replace-File (Join-Path $work 'server') $server
+# END FULL
             throw
         }
     } finally {
@@ -2189,10 +2236,15 @@ function Get-RunningAntigravityProcesses([string]$TargetApp) {
 function Get-InstallStatus([string]$TargetApp, [bool]$Russian = $true, [bool]$CheckRunning = $false) {
     try {
         $t = Test-AppTarget $TargetApp $true
+# BEGIN FULL
         $s = Select-RegionBuild $t.Server
+# END FULL
         $a = Get-FileSha256 $t.Asar
+# BEGIN FULL
         $reg = if ($s -eq $script:RegionPatched) { 'патч установлен' } elseif ($s -eq $script:RegionOriginal) { 'оригинал' } else { 'неизвестный' }
+# END FULL
         $ui = if ($a -eq $script:AsarRussian) { 'русский (актуальный)' } elseif ($a -in $script:AsarPrevRussian) { 'русский (прежняя сборка)' } elseif ($a -eq $script:AsarOriginal) { 'оригинал' } else { 'неизвестный' }
+# BEGIN FULL
         $badgeText = if ($s -eq $script:RegionPatched -and $a -eq $script:AsarRussian) { 'Установлено · RU' }
                      elseif ($s -eq $script:RegionPatched -and $a -in $script:AsarPrevRussian) { 'Патч устарел · RU' }
                      elseif ($s -eq $script:RegionPatched) { 'Патч региона' }
@@ -2201,13 +2253,19 @@ function Get-InstallStatus([string]$TargetApp, [bool]$Russian = $true, [bool]$Ch
         $badgeTone = if ($s -eq $script:RegionPatched -and (-not $Russian -or $a -eq $script:AsarRussian)) { 'ok' }
                      elseif ($s -eq $script:RegionOriginal -and $a -eq $script:AsarOriginal) { 'neutral' }
                      else { 'warn' }
+# END FULL
+# RU         $badgeText = if ($a -eq $script:AsarRussian) { 'Установлено · RU' } elseif ($a -eq $script:AsarOriginal) { 'Оригинал' } elseif ($a -in $script:AsarPrevRussian) { 'Обновите перевод' } else { 'Неизвестная версия' }
+# RU         $badgeTone = if ($a -eq $script:AsarRussian) { 'ok' } elseif ($a -eq $script:AsarOriginal) { 'neutral' } else { 'warn' }
         $isRun = $false
         if ($CheckRunning -and (Get-Command Get-RunningAntigravityProcesses -ErrorAction SilentlyContinue)) {
             $isRun = (@(Get-RunningAntigravityProcesses $TargetApp)).Count -gt 0
         }
         return @{
             Ok        = $true
+# BEGIN FULL
             Text      = "Найдено: Antigravity $($script:ExpectedVersion) ($reg, интерфейс: $ui)"
+# END FULL
+# RU             Text      = "Найдено: Antigravity $($script:ExpectedVersion) (интерфейс: $ui)"
             Title     = "Antigravity $($script:ExpectedVersion)"
             Badge     = $badgeText
             BadgeTone = $badgeTone
@@ -2300,7 +2358,10 @@ $btnResultYesNorm  = $tex[9][0];  $btnResultYesHov   = $tex[9][1];  $btnResultYe
 $btnResultNoNorm   = $tex[10][0]; $btnResultNoHov    = $tex[10][1]; $btnResultNoPress  = $tex[10][2]
 $btnResultClsNorm  = $tex[11][0]; $btnResultClsHov   = $tex[11][1]; $btnResultClsPress = $tex[11][2]
 
+# BEGIN FULL
 $subHintText = if ($WithRussian) { 'Русификатор и патч региона' } else { 'Патч региона' }
+# END FULL
+# RU $subHintText = 'Только русификатор'
 $winTitle = "Russki Antigravity — Antigravity $($script:ExpectedVersion)"
 
 [xml]$xaml = @"
@@ -2983,7 +3044,9 @@ $InstallUiState.StatusTimer.Add_Tick(({
 
 $script:StatusHelperScript = @(
     (Get-Item Function:\Get-FileSha256).ScriptBlock.Ast.Extent.Text,
+# BEGIN FULL
     (Get-Item Function:\Select-RegionBuild).ScriptBlock.Ast.Extent.Text,
+# END FULL
     (Get-Item Function:\Test-AppTarget).ScriptBlock.Ast.Extent.Text,
     (Get-Item Function:\Get-RunningAntigravityProcesses).ScriptBlock.Ast.Extent.Text,
     (Get-Item Function:\Get-InstallStatus).ScriptBlock.Ast.Extent.Text
@@ -3064,6 +3127,7 @@ function Select-AntigravityFolder {
     return $null
 }
 
+# BEGIN FULL
 function Open-ConflictsDialog([bool]$AutoSelect = $false, [bool]$ElevateIfPossible = $false) {
     $ui = $InstallUiState
     $conflicts = Join-Path $ui.ScriptRoot 'Conflicts.ps1'
@@ -3102,11 +3166,15 @@ function Open-ConflictsDialog([bool]$AutoSelect = $false, [bool]$ElevateIfPossib
     }
     Start-Process -FilePath 'powershell.exe' -ArgumentList $argsList -WindowStyle Hidden
 }
+# END FULL
 
 $ConflictsBtn.Add_Click(({
     $ui = $InstallUiState
     if (-not $ui.ConflictsBtn.IsEnabled) { return }
+# BEGIN FULL
     Open-ConflictsDialog $false $false
+# END FULL
+# RU     Show-ResultModal 'Только русификатор' 'Установка и восстановление меняют только язык интерфейса. Региональные настройки остаются без изменений.' $false
 }).GetNewClosure())
 
 $ModalCloseBtn.Add_Click(({
@@ -3273,6 +3341,7 @@ function Request-Action([bool]$rollback) {
 $InstallBtn.Add_Click(({ Request-Action $false }).GetNewClosure())
 $RestoreBtn.Add_Click(({ Request-Action $true }).GetNewClosure())
 
+# BEGIN FULL
 $InstallUiState.ConflictTimer.Interval = [TimeSpan]::FromMilliseconds(120)
 $InstallUiState.ConflictTimer.Add_Tick(({
     $ui = $InstallUiState
@@ -3304,6 +3373,7 @@ $InstallUiState.ConflictTimer.Add_Tick(({
         }
     } catch {}
 }).GetNewClosure())
+# END FULL
 
 $win.Add_ContentRendered(({
     $ui = $InstallUiState
@@ -3319,6 +3389,7 @@ $win.Add_ContentRendered(({
         $ui.InitialStatusDone = $true
         Start-LiveStatusCheck
     }
+# BEGIN FULL
     if ($ui.SkipConflictScan -or $ui.ConflictScanDone) { return }
     $ui.ConflictScanDone = $true
     $conflicts = Join-Path $ui.ScriptRoot 'Conflicts.ps1'
@@ -3340,6 +3411,7 @@ $win.Add_ContentRendered(({
         $ui.ConflictWorker = @{ Ps = $ps; Pool = $pool; Handle = $handle }
         $ui.ConflictTimer.Start()
     } catch {}
+# END FULL
 }).GetNewClosure())
 
 $win.Add_Closed(({
