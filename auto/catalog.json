@@ -1,0 +1,35 @@
+[
+  {
+    "version": "2.42.0",
+    "region_replacements": 25,
+    "windows": {
+      "x64": {
+        "server_original_sha256": "2d697d329d0653b2cc0252898e2bf59e877d977aa9e53e554c89f8a6dc91073c",
+        "server_patched_sha256": "51616025d4c0f8cbcf037f8c1a987437f4d68bbf9da06aae8d2048287e9de997",
+        "node_sha256": "ba4e6d110e8c1592a1ecd390f6b05f3da124b13871a5be62b341a07a853c6c32"
+      }
+    }
+  },
+  {
+    "version": "2.43.0",
+    "region_replacements": 26,
+    "windows": {
+      "x64": {
+        "server_original_sha256": "549edf224263ae64d0fda3c66f7d27357f207b6260d9d6e023fc3400e584f3d8",
+        "server_patched_sha256": "9755f5c11b5b7c05dcdbb96ba562dc293bb63800761de14cf5a2600d3cd7f4f7",
+        "node_sha256": "ba4e6d110e8c1592a1ecd390f6b05f3da124b13871a5be62b341a07a853c6c32"
+      }
+    }
+  },
+  {
+    "version": "2.43.1",
+    "region_replacements": 26,
+    "windows": {
+      "x64": {
+        "server_original_sha256": "4983d9bda866057ad119e6635f268eeb1f0a6fa26d7155a703d3ca7b58152674",
+        "server_patched_sha256": "a0c435ad5fbbeb9bd77bea655f4d43b37527aedcbeec76e55cd36f0c08aa6794",
+        "node_sha256": "ba4e6d110e8c1592a1ecd390f6b05f3da124b13871a5be62b341a07a853c6c32"
+      }
+    }
+  }
+]
