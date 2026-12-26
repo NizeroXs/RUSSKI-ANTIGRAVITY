@@ -2,7 +2,11 @@ $autoRoot = Join-Path $env:LOCALAPPDATA 'Russki Antigravity\Auto'
 $launcher = Join-Path $autoRoot 'Russki Auto.exe'
 $registration = Join-Path $autoRoot 'launch.txt'
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
-$link = Join-Path $desktop 'Antigravity (автопатч).lnk'
+$programs = [Environment]::GetFolderPath('Programs')
+$links = @{
+    desktop = Join-Path $desktop 'Antigravity.lnk'
+    programs = Join-Path $programs 'Antigravity.lnk'
+}
 
 function Get-AppVersion([string]$dir) {
     $info = (Get-Item -LiteralPath (Join-Path $dir 'Antigravity.exe')).VersionInfo
@@ -12,21 +16,8 @@ function Get-AppVersion([string]$dir) {
 function Get-VerifiedBuild([string]$version) {
     $catalog = Get-Content (Join-Path $PSScriptRoot 'catalog.json') -Raw | ConvertFrom-Json
     $record = $catalog | Where-Object version -eq $version | Select-Object -First 1
-    $cache = Join-Path $autoRoot "build-$version.json"
-    if (!$record -and (Test-Path -LiteralPath $cache)) {
-        $record = Get-Content -LiteralPath $cache -Raw | ConvertFrom-Json
-    }
     if (!$record) {
-        $url = "https://raw.githubusercontent.com/NizeroXs/RUSSKI-ANTIGRAVITY/v$version/release-manifest.json"
-        try {
-            $data = Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 10 -MaximumRedirection 0
-            $record = $data.Content | ConvertFrom-Json
-        } catch {
-            if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) {
-                throw "Для Antigravity $version ещё нет проверенных контрольных сумм. Повторите запуск после публикации сборки."
-            }
-            throw "Не удалось получить контрольные суммы для $version с GitHub. Проверьте подключение и повторите запуск."
-        }
+        throw "Для Antigravity $version нет данных во встроенном каталоге. Установка остановлена."
     }
     $build = $record.windows.x64
     if ($record.version -cne $version -or
@@ -48,22 +39,26 @@ function Write-AutoFile([string]$path, [string]$text) {
     } finally { [IO.File]::Delete($stage) }
 }
 
+function Test-ManagedLink($shortcut) {
+    return $shortcut.TargetPath -eq $launcher -and $shortcut.Arguments -eq '--launch'
+}
+
 function Remove-AutoShortcut {
-    if (!(Test-Path -LiteralPath $link)) { return }
-    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
-    if ($shortcut.TargetPath -eq $launcher -and $shortcut.Arguments -eq '--launch') {
-        [IO.File]::Delete($link)
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($key in $links.Keys) {
+        $path = $links[$key]
+        $backup = Join-Path $autoRoot "$key.original"
+        if (![IO.File]::Exists($backup)) { continue }
+        if ([IO.File]::Exists($path) -and (Test-ManagedLink ($shell.CreateShortcut($path)))) {
+            Replace-File $backup $path
+        }
+        [IO.File]::Delete($backup)
     }
 }
 
 function Set-AutoShortcut([string]$dir) {
     $shell = New-Object -ComObject WScript.Shell
-    if (Test-Path -LiteralPath $link) {
-        $existing = $shell.CreateShortcut($link)
-        if ($existing.TargetPath -ne $launcher -or $existing.Arguments -ne '--launch') {
-            throw 'На рабочем столе уже есть другой ярлык с таким именем. Переименуйте его и повторите установку.'
-        }
-    }
+    $exe = Join-Path $dir 'Antigravity.exe'
     $source = $env:RUSSKI_SOURCE
     if ($source -ne $launcher -and (!(Test-Path -LiteralPath $launcher) -or (Get-FileSha256 $source) -ne (Get-FileSha256 $launcher))) {
         $tmp = Join-Path $autoRoot ([guid]::NewGuid().ToString() + '.tmp')
@@ -74,13 +69,29 @@ function Set-AutoShortcut([string]$dir) {
             else { [IO.File]::Move($tmp,$launcher) }
         } finally { [IO.File]::Delete($tmp) }
     }
-    $shortcut = $shell.CreateShortcut($link)
-    $shortcut.TargetPath = $launcher
-    $shortcut.Arguments = '--launch'
-    $shortcut.WorkingDirectory = $dir
-    $shortcut.IconLocation = (Join-Path $dir 'Antigravity.exe') + ',0'
-    $shortcut.Description = 'Проверить патч региона и запустить Antigravity'
-    $shortcut.Save()
+    $count = 0
+    foreach ($key in $links.Keys) {
+        $path = $links[$key]
+        if (![IO.File]::Exists($path)) { continue }
+        $shortcut = $shell.CreateShortcut($path)
+        if (Test-ManagedLink $shortcut) { $count++; continue }
+        if ($shortcut.TargetPath -ne $exe -or $shortcut.Arguments) { continue }
+        $backup = Join-Path $autoRoot "$key.original"
+        [IO.File]::Copy($path,$backup,$true)
+        try {
+            $shortcut.TargetPath = $launcher
+            $shortcut.Arguments = '--launch'
+            $shortcut.Description = 'Antigravity с локальной проверкой патча'
+            if (!$shortcut.IconLocation -or $shortcut.IconLocation -eq ',0') { $shortcut.IconLocation = "$exe,0" }
+            $shortcut.Save()
+            if (!(Test-ManagedLink ($shell.CreateShortcut($path)))) { throw 'Не удалось сохранить ярлык.' }
+            $count++
+        } catch {
+            Replace-File $backup $path
+            throw
+        }
+    }
+    if (!$count) { throw 'Нужен обычный ярлык Antigravity на рабочем столе или в меню «Пуск».' }
 }
 
 function Invoke-AutoAction {
@@ -124,12 +135,7 @@ function Invoke-AutoAction {
             [IO.File]::Delete($registration)
             return 'Автопатч отключён. Исходный компонент Antigravity восстановлен.'
         }
-        $cache = Join-Path $autoRoot "build-$script:ExpectedVersion.json"
-        if (!(Test-Path -LiteralPath $cache)) {
-            Write-AutoFile $cache ($record | ConvertTo-Json -Depth 5 -Compress)
-        }
         $changed = $hash -eq $script:RegionOriginal
-        $newLink = !(Test-Path -LiteralPath $link)
         try {
             if ($changed) { Invoke-PatchInstall $dir $false $PSScriptRoot | Out-Null }
             $script:Sha256Cache = @{}
@@ -137,11 +143,11 @@ function Invoke-AutoAction {
             if ($Action -eq 'install') { Set-AutoShortcut $dir }
             Write-AutoFile $registration ($dir + [Environment]::NewLine + $script:RegionPatched)
         } catch {
-            if ($newLink -and $Action -eq 'install') { Remove-AutoShortcut }
+            if (!$saved -and $Action -eq 'install') { Remove-AutoShortcut }
             if ($changed -and (Get-FileSha256 $server) -eq $script:RegionPatched) { Invoke-PatchRestore $dir $false | Out-Null }
             throw
         }
-        return 'Запускайте приложение через ярлык «Antigravity (автопатч)» на рабочем столе.'
+        return 'Запускайте Antigravity привычным ярлыком. Проверка выполняется локально.'
     } finally { $lock.Dispose() }
 }
 

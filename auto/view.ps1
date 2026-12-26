@@ -5,17 +5,19 @@ function Start-LiveStatusCheck {
         return
     }
     $title = 'Antigravity ' + (Get-AppVersion $dir)
-    $active = (Test-Path -LiteralPath $link) -and [IO.File]::Exists($registration) -and [IO.File]::ReadAllLines($registration)[0] -eq $dir
+    $shell = New-Object -ComObject WScript.Shell
+    $managed = @($links.Values | Where-Object { [IO.File]::Exists($_) -and (Test-ManagedLink ($shell.CreateShortcut($_))) })
+    $active = $managed.Count -gt 0 -and [IO.File]::Exists($registration) -and [IO.File]::ReadAllLines($registration)[0] -eq $dir
     if ($active) {
-        Set-StatusView '#30D158' $title 'Запускайте через ярлык «Antigravity (автопатч)» на рабочем столе.' 'Автопатч включён'
+        Set-StatusView '#30D158' $title 'При запуске через обычный ярлык проверка выполняется локально.' 'Автопатч включён'
     } else {
-        Set-StatusView '#64D2FF' $title 'На рабочем столе появится ярлык «Antigravity (автопатч)».'
+        Set-StatusView '#64D2FF' $title 'Подключим проверку к ярлыкам на рабочем столе и в меню «Пуск».'
     }
 }
 $InstallBtn.Add_Click({ Start-Action $false })
 $RestoreBtn.Add_Click({ Start-Action $true })
 $ConflictsBtn.Add_Click({ if (Select-AntigravityFolder) { Start-LiveStatusCheck } })
-$RestoreBtn.ToolTip = 'Отключить автопатч, убрать его ярлык и восстановить оригинал'
+$RestoreBtn.ToolTip = 'Отключить автопатч, вернуть исходные ярлыки и восстановить оригинал'
 $InstallUiState.InstallLabel.FontSize = 15
 Start-LiveStatusCheck
 $win.Add_ContentRendered({
