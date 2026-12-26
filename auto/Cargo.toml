@@ -3,8 +3,10 @@ name = "russki-auto"
 version = "0.1.0"
 edition = "2024"
 publish = false
+default-run = "russki-auto"
 
 [dependencies]
+memchr = "2.7"
 sha2 = "0.10"
 tempfile = "3"
 windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }

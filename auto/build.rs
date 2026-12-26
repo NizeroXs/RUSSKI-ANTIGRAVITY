@@ -7,6 +7,7 @@ fn main() {
         "../assets/installer.ico",
         "engine.ps1",
         "view.ps1",
+        "check.ps1",
     ] {
         println!("cargo:rerun-if-changed={name}");
     }
@@ -89,6 +90,73 @@ fn main() {
     }
     assert!(!script.contains("localize.cjs"));
     fs::write(output.join("auto.ps1"), script).unwrap();
+    // The diagnostic executable only embeds the shared window and directory picker.
+    let mut check = String::from("\u{feff}$ErrorActionPreference='Stop'\n");
+    check.push_str(section(
+        "function Test-AntigravityDir",
+        "function Get-BackupDir",
+    ));
+    check.push_str("$detected = Find-AntigravityLocation\n$targetDir = $detected.Path\n");
+    check.push_str(section("$glassCs = @'", "$manifestPath ="));
+    check.push_str("Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase\n");
+    check.push_str("$csTag='check01'\n$glassCacheDir=Join-Path $env:LOCALAPPDATA 'Russki Antigravity\\Check'\n");
+    check.push_str(section("$glassDllPath =", "$subHintText ="));
+    check.push_str(
+        "$subHintText='Проверка патча региона'\n$winTitle='Russki Antigravity — Проверка'\n",
+    );
+    check.push_str(section("[xml]$xaml =", "function Apply-StatusResult"));
+    check.push_str(section(
+        "function Select-AntigravityFolder",
+        "function Open-ConflictsDialog",
+    ));
+    check.push_str(section(
+        "$ModalCloseBtn.Add_Click",
+        "$InstallUiState.Timer.Interval",
+    ));
+    check.push_str(&fs::read_to_string("check.ps1").unwrap());
+    check.push('\n');
+    check.push_str(&source[source.find("$win.Add_Closed((").unwrap()..]);
+    for (old, new) in [
+        ("Старые патчи", "Папка"),
+        (
+            "Поиск прошлых установленных патчеров на Antigravity",
+            "Выбрать папку Antigravity",
+        ),
+        ("Text=\"Установить\"", "Text=\"Проверить ещё раз\""),
+        ("Text=\"Восстановить\"", "Text=\"Подробнее\""),
+        (
+            "Резервная копия оригиналов сохраняется автоматически",
+            "Локальная проверка содержимого файла. Только чтение.",
+        ),
+        (
+            "$found = Find-AntigravityDir",
+            "$found = (Find-AntigravityLocation).Path",
+        ),
+        (
+            "M 7,1.5 L 7,9.5 M 3.5,6.5 L 7,10 L 10.5,6.5 M 2,12.5 L 12,12.5",
+            "M 1,7 L 5,11 L 13,2",
+        ),
+        (
+            "M 2.5,5.5 L 2.5,2 L 6,2 M 2.5,3.8 A 5.2,5.2 0 1 1 2.2,9.2",
+            "M 7,1 A 6,6 0 1 1 6.99,1 M 7,6 L 7,10 M 7,4 L 7,4.1",
+        ),
+    ] {
+        assert!(check.contains(old), "Missing checker template: {old}");
+        check = check.replace(old, new);
+    }
+    for forbidden in [
+        "Invoke-Patch",
+        "[RegionPatch]",
+        "Replace-File",
+        "SHA256",
+        "Invoke-WebRequest",
+    ] {
+        assert!(
+            !check.contains(forbidden),
+            "Unexpected checker code: {forbidden}"
+        );
+    }
+    fs::write(output.join("check.ps1"), check).unwrap();
     let rc = output.join("icon.rc");
     let res = output.join("icon.res");
     fs::write(&rc, "1 ICON \"../assets/installer.ico\"\n").unwrap();
