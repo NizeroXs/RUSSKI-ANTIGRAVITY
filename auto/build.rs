@@ -180,6 +180,28 @@ fn strip_dead_conflicts_cs(mut glass_cs: String) -> String {
     glass_cs
 }
 
+// Windows PowerShell 5.1 needs one BOM at the start of the complete script.
+// A BOM before an embedded function becomes part of the command name.
+fn read_fragment(path: &str) -> String {
+    let source = fs::read_to_string(path).unwrap();
+    source.trim_start_matches('\u{feff}').replace("\r\n", "\n")
+}
+
+fn prepare_ui(script: &str) -> String {
+    let mut result = minify_embedded_ps(script);
+    assert!(result.starts_with('\u{feff}') && result.matches('\u{feff}').count() == 1,
+        "Expected exactly one initial BOM in the embedded PowerShell script");
+    // Match the UTF-8 decoder used by both window launchers, even without a console.
+    result.push_str(r#"
+trap {
+    $message = [Text.Encoding]::UTF8.GetBytes(($_ | Out-String))
+    [Console]::OpenStandardError().Write($message, 0, $message.Length)
+    exit 1
+}
+"#);
+    result
+}
+
 fn main() {
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     for name in [
@@ -191,9 +213,7 @@ fn main() {
     ] {
         println!("cargo:rerun-if-changed={name}");
     }
-    let source = fs::read_to_string("../installer/Install.ps1")
-        .unwrap()
-        .replace("\r\n", "\n");
+    let source = read_fragment("../installer/Install.ps1");
     let section = |from: &str, to: &str| {
         let start = source
             .find(from)
@@ -241,7 +261,7 @@ fn main() {
         "function Test-AntigravityDir",
         "function Get-BackupDir",
     ));
-    script.push_str(&fs::read_to_string("engine.ps1").unwrap().replace("\r\n", "\n"));
+    script.push_str(&read_fragment("engine.ps1"));
     script.push('\n');
     script.push_str(&slim_glass_cs);
     script.push_str("Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase\n");
@@ -259,7 +279,7 @@ fn main() {
         "$ModalCloseBtn.Add_Click",
         "function Stop-AntigravityProcesses",
     ));
-    script.push_str(&fs::read_to_string("view.ps1").unwrap().replace("\r\n", "\n"));
+    script.push_str(&read_fragment("view.ps1"));
     script.push('\n');
     script.push_str(&source[source.find("$win.Add_Closed((").unwrap()..]);
 
@@ -314,7 +334,7 @@ fn main() {
     assert!(!script.contains("localize.cjs"));
     assert!(!script.contains("[RegionPatch]"));
 
-    let script_min = minify_embedded_ps(&script);
+    let script_min = prepare_ui(&script);
     let script_bytes = script_min.as_bytes();
     fs::write(output.join("auto.ps1.xh"), compress_xpress_huff(script_bytes)).unwrap();
     fs::write(output.join("auto.ps1.len"), script_bytes.len().to_string()).unwrap();
@@ -345,7 +365,7 @@ fn main() {
         "$ModalCloseBtn.Add_Click",
         "$InstallUiState.Timer.Interval",
     ));
-    check.push_str(&fs::read_to_string("check.ps1").unwrap().replace("\r\n", "\n"));
+    check.push_str(&read_fragment("check.ps1"));
     check.push('\n');
     check.push_str(&source[source.find("$win.Add_Closed((").unwrap()..]);
     for (old, new) in [
@@ -399,7 +419,7 @@ fn main() {
             "Unexpected checker code: {forbidden}"
         );
     }
-    let check_min = minify_embedded_ps(&check);
+    let check_min = prepare_ui(&check);
     let check_bytes = check_min.as_bytes();
     fs::write(output.join("check.ps1.xh"), compress_xpress_huff(check_bytes)).unwrap();
     fs::write(output.join("check.ps1.len"), check_bytes.len().to_string()).unwrap();
