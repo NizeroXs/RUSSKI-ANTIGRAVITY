@@ -1,6 +1,7 @@
 ﻿param(
     [switch]$ReadOnly,
     [switch]$AutoSelect,
+    [switch]$Bundled,
     [string]$AppPath,
     [string]$EngineDll,
     $OwnerWindow = $null
@@ -48,8 +49,17 @@ function Get-Win32Processes([string]$Filter) {
 }
 
 function Get-DirSnapshot([string]$DirPath) {
-    $files = @(Get-ChildItem -LiteralPath $DirPath -Recurse -File -Force -ErrorAction SilentlyContinue)
-    $names = @($files | Sort-Object FullName | ForEach-Object { $_.Name + ':' + $_.Length })
+    $pending = New-Object 'System.Collections.Generic.Stack[string]'
+    $pending.Push($DirPath)
+    $files = @(while ($pending.Count) {
+        foreach ($entry in Get-ChildItem -LiteralPath ($pending.Pop()) -Force -ErrorAction Stop) {
+            if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Вложенная ссылка в каталоге.' }
+            if ($entry.PSIsContainer) { $pending.Push($entry.FullName) } else { $entry }
+        }
+    })
+    $names = @($files | Sort-Object FullName | ForEach-Object {
+        $_.FullName.Substring($DirPath.Length) + ':' + $_.Length + ':' + (Get-FileSha256 $_.FullName)
+    })
     return ("$($files.Count)|" + ($names -join ';'))
 }
 
@@ -120,7 +130,7 @@ function Task-Matches($Task, [string]$Name, [string[]]$Helpers = $script:knownHe
 }
 
 function Rule-Snapshot($Rule) {
-    return (@{
+    return ([ordered]@{
         Name = [string]$Rule.Name
         Comment = [string]$Rule.Comment
         Namespace = @($Rule.Namespace | ForEach-Object { [string]$_ })
@@ -614,7 +624,7 @@ $statusDotColor = '#64D2FF'
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" VerticalAlignment="Top">
-                            <TextBlock Text="Поиск прошлых установленных патчеров на Antigravity" Foreground="#FFFFFFFF" FontSize="19" FontWeight="SemiBold"/>
+                            <TextBlock Text="Старые патчи Antigravity" Foreground="#FFFFFFFF" FontSize="19" FontWeight="SemiBold"/>
                             <TextBlock Text="Отметьте только точно распознанные следы старых патчей. VPN-клиенты и неизвестные настройки не затрагиваются."
                                        Foreground="#D6E9FA" FontSize="12" Margin="0,4,14,0" TextWrapping="Wrap"/>
                         </StackPanel>
@@ -649,7 +659,7 @@ $statusDotColor = '#64D2FF'
                                            MaxWidth="612" MaxHeight="34" TextTrimming="CharacterEllipsis"
                                            ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                                            VerticalAlignment="Center"
-                                           Text="Поиск следов прошлых установленных патчеров…"/>
+                                           Text="Ищем следы старых патчеров…"/>
                             </StackPanel>
                             <ProgressBar x:Name="ScanBusyBar" Grid.Row="1" Height="3.5" Margin="0,4,0,0"
                                          IsIndeterminate="True" Visibility="Visible"
@@ -824,6 +834,7 @@ $script:ScanTimer.Add_Tick({
         try {
             $out = $sw.Ps.EndInvoke($sw.Handle)
             $res = $out | Select-Object -Last 1
+            if ($null -eq $res -or $sw.Ps.HadErrors) { throw 'Сканирование завершилось с ошибкой. Повторите проверку.' }
         $items.Clear()
         $warnings.Clear()
         if ($null -ne $res) {
@@ -910,6 +921,7 @@ $script:ModalYesAction = $null
 $script:ModalCloseAfter = $false
 $script:ClosingConflictWin = $false
 function Hide-ConflictsModal {
+    $script:PendingRemoval = $null
     if ($script:ClosingConflictWin) { return }
     $shouldClose = $script:ModalCloseAfter
     $script:ModalYesAction = $null
@@ -1020,6 +1032,11 @@ $SelectAllBtn.Add_Click({
 
 $ElevateBtn.Add_Click({
     try {
+        if ($Bundled) {
+            Start-Process -FilePath $env:RUSSKI_SOURCE -ArgumentList '--conflicts' -Verb RunAs -ErrorAction Stop
+            [LiquidWaterManager]::AnimateWindowClose($WinGlassShell, $win)
+            return
+        }
         $argList = @('-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
         if ($AutoSelect) { $argList += '-AutoSelect' }
         if (-not [string]::IsNullOrWhiteSpace($AppPath)) {
@@ -1029,7 +1046,9 @@ $ElevateBtn.Add_Click({
         if (-not [string]::IsNullOrWhiteSpace($loadedDllPath) -and (Test-Path -LiteralPath $loadedDllPath)) { $argList += @('-EngineDll', "`"$loadedDllPath`"") }
         Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -Verb RunAs -WindowStyle Hidden
         [LiquidWaterManager]::AnimateWindowClose($WinGlassShell, $win)
-    } catch {}
+    } catch {
+        Show-ConflictsModal 'Не удалось открыть с правами администратора' $_.Exception.Message $true
+    }
 })
 
 function Get-KindPriority([string]$Kind) {
@@ -1058,7 +1077,11 @@ $ApplyBtn.Add_Click({
         if ($selected.Count -gt 4) { $description += [Environment]::NewLine + "• … и ещё $($selected.Count - 4)" }
         $message = "Будет удалено компонентов: $($selected.Count). Перед удалением создаются резервные копии.`r`n$description"
 
+        # Keep the confirmed list in the dialog scope so handlers can still access its controls.
+        $script:PendingRemoval = @($selected)
         $doRemove = {
+            $selected = $script:PendingRemoval
+            $script:PendingRemoval = $null
             $ApplyBtn.IsEnabled = $false
             $SelectAllBtn.IsEnabled = $false
             try {
@@ -1183,6 +1206,9 @@ $ApplyBtn.Add_Click({
                                 $leaf = Split-Path -Leaf $item.Id
                                 $dirBackup = Join-Path $backupDir ("dir-{0}-{1}" -f $counter, $leaf)
                                 Copy-Item -LiteralPath $item.Id -Destination $dirBackup -Recurse -Force -ErrorAction Stop
+                                if ((Get-DirSnapshot $dirBackup) -cne $item.Snapshot -or (Get-DirSnapshot $item.Id) -cne $item.Snapshot) {
+                                    throw 'Содержимое папки или её резервной копии изменилось. Удаление отменено.'
+                                }
                                 Remove-Item -LiteralPath $item.Id -Recurse -Force -ErrorAction Stop
                             }
                             'file' {
@@ -1229,11 +1255,13 @@ $ApplyBtn.Add_Click({
                 $resultMsg = "Удалено: $($removed.Count). Ошибок: $($errors.Count).`r`nРезервные копии сохранены в: $backupDir"
                 if ($errors.Count) { $resultMsg += "`r`n" + ($errors -join "`r`n") }
                 Show-ConflictsModal 'Результат' $resultMsg ($errors.Count -gt 0) $null $true
+            } catch {
+                Show-ConflictsModal 'Ошибка очистки' $_.Exception.Message $true $null $false
             } finally {
                 $ApplyBtn.IsEnabled = $true
                 $SelectAllBtn.IsEnabled = ($items.Count -gt 0)
             }
-        }.GetNewClosure()
+        }
 
         Show-ConflictsModal 'Подтверждение удаления' $message $true $doRemove $false
     } catch {

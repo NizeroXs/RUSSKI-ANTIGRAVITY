@@ -206,6 +206,7 @@ fn main() {
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     for name in [
         "../installer/Install.ps1",
+        "../installer/Conflicts.ps1",
         "../assets/installer.ico",
         "engine.ps1",
         "view.ps1",
@@ -223,8 +224,7 @@ fn main() {
     };
 
     let raw_glass_cs = section("$glassCs = @'", "$manifestPath =");
-    let slim_glass_cs = strip_dead_conflicts_cs(raw_glass_cs.to_owned());
-    let cs_tag = sha256_tag16(slim_glass_cs.as_bytes());
+    let cs_tag = sha256_tag16(raw_glass_cs.as_bytes());
 
     let safe_fast_paths = r#"    $fastPaths = @()
     if ($env:LOCALAPPDATA) { $fastPaths += (Join-Path $env:LOCALAPPDATA 'Programs\Antigravity'); $fastPaths += (Join-Path $env:LOCALAPPDATA 'Programs\Antigravity IDE') }
@@ -263,12 +263,19 @@ fn main() {
     ));
     script.push_str(&read_fragment("engine.ps1"));
     script.push('\n');
-    script.push_str(&slim_glass_cs);
+    script.push_str(raw_glass_cs);
     script.push_str("Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase\n");
     script.push_str(&format!(
-        "$csTag='{cs_tag}'\n$glassCacheDir = Get-GlassCacheDir $targetDir\n"
+        "$csTag='{cs_tag}'\n$glassCacheDir = if ($Action -eq 'conflicts') {{ $PSScriptRoot }} else {{ Get-GlassCacheDir $targetDir }}\n"
     ));
-    script.push_str(section("$glassDllPath =", "$subHintText ="));
+    script.push_str(section("$glassDllPath =", "# Render refractive"));
+    script.push_str(r#"
+if ($Action -eq 'conflicts') {
+    & (Join-Path $PSScriptRoot 'Conflicts.ps1') -AppPath $targetDir -EngineDll $glassDllPath -Bundled
+    return
+}
+"#);
+    script.push_str(section("# Render refractive", "$subHintText ="));
     script.push_str("$subHintText = 'Автоматический патч региона'\n");
     script.push_str(section("$winTitle =", "function Apply-StatusResult"));
     script.push_str(section(
@@ -286,11 +293,7 @@ fn main() {
     for (old, new) in [
         (orig_fast_paths, safe_fast_paths),
         (icon_loader_old, icon_loader_new),
-        ("Старые патчи", "Папка"),
-        (
-            "Поиск прошлых установленных патчеров на Antigravity",
-            "Выбрать папку Antigravity",
-        ),
+        ("Поиск прошлых установленных патчеров на Antigravity", "Найти и удалить следы старых патчеров"),
         (
             "Text=\"Установить\"",
             "Text=\"Установить и включить автопатч\"",
@@ -339,6 +342,15 @@ fn main() {
     fs::write(output.join("auto.ps1.xh"), compress_xpress_huff(script_bytes)).unwrap();
     fs::write(output.join("auto.ps1.len"), script_bytes.len().to_string()).unwrap();
 
+    // Keep the scanner separate so its modal window has its own script scope.
+    let conflicts = read_fragment("../installer/Conflicts.ps1");
+    let conflicts = minify_embedded_ps(&format!("\u{feff}{conflicts}"));
+    assert_eq!(conflicts.matches('\u{feff}').count(), 1);
+    fs::write(output.join("conflicts.ps1.xh"), compress_xpress_huff(conflicts.as_bytes())).unwrap();
+    fs::write(output.join("conflicts.ps1.len"), conflicts.len().to_string()).unwrap();
+
+    let slim_glass_cs = strip_dead_conflicts_cs(raw_glass_cs.to_owned());
+    let cs_tag = sha256_tag16(slim_glass_cs.as_bytes());
     // 2. Build check.ps1 (read-only diagnostic UI)
     let mut check = String::from("\u{feff}$ErrorActionPreference='Stop'\n");
     check.push_str(section(

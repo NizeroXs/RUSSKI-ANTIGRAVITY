@@ -11,6 +11,8 @@ use std::process::Command;
 
 const AUTO_PS1_XH: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/auto.ps1.xh"));
 const AUTO_PS1_LEN_STR: &str = include_str!(concat!(env!("OUT_DIR"), "/auto.ps1.len"));
+const CONFLICTS_XH: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/conflicts.ps1.xh"));
+const CONFLICTS_LEN: &str = include_str!(concat!(env!("OUT_DIR"), "/conflicts.ps1.len"));
 const LOCK_TIMEOUT_MS: u32 = 15_000;
 
 fn lock_name_for(app_dir: &Path) -> String {
@@ -34,6 +36,10 @@ fn run_ui(action: &str, app: &Path, error_message: Option<&str>) -> io::Result<(
     let temp = win::TempDirGuard::new("RusskiAuto-")?;
     let script = temp.path().join("auto.ps1");
     fs::write(&script, script_bytes)?;
+    let len = CONFLICTS_LEN.trim().parse()
+        .map_err(|_| io::Error::other("Повреждён размер модуля поиска старых патчей."))?;
+    let conflicts = win::xpress_huff_decompress(CONFLICTS_XH, len)?;
+    fs::write(temp.path().join("Conflicts.ps1"), conflicts)?;
     let _ = win::extract_self_icon_to(&temp.path().join("installer.ico"));
 
     let system = env::var_os("SystemRoot").ok_or_else(|| io::Error::other("SystemRoot"))?;
@@ -219,6 +225,12 @@ fn main() {
     let mut args = env::args_os().skip(1);
     let first = args.next();
     match first.as_deref() {
+        Some(a) if a == OsStr::new("--conflicts") => {
+            if let Err(err) = run_ui("conflicts", Path::new(""), None) {
+                win::show_error_box("Старые патчи", &err.to_string());
+                std::process::exit(1);
+            }
+        }
         Some(a) if a == OsStr::new("--ifeo") => {
             if let Err(err) = handle_ifeo() {
                 win::show_error_box("Russki Antigravity", &err.to_string());

@@ -68,7 +68,9 @@ jobs:
           function Unregister-ScheduledTask { throw 'read-only attempted removal' }
           function Remove-DnsClientNrptRule { throw 'read-only attempted removal' }
           $scanResult = (. (Resolve-Path 'installer/Conflicts.ps1').Path -ReadOnly | Out-String) | ConvertFrom-Json
-          if (@($scanResult.Candidates).Count -ne 3) { throw "Unexpected conflict candidate count: $(@($scanResult.Candidates).Count)" }
+          $verified = @($scanResult.Candidates | Where-Object Type -ne 'process-unverified')
+          if (@($scanResult.Candidates | Where-Object Type -eq 'nrpt').Id -notcontains 'known') { throw 'Expected legacy DNS rule missing' }
+          if ($verified.Count -ne 3) { throw "Unexpected conflict candidate count: $(@($scanResult.Candidates).Count)" }
           if (@($scanResult.Candidates | Where-Object Type -eq 'process').Id -notcontains '101') { throw 'Expected verified ag_dns.exe process candidate missing' }
           if (@($scanResult.Candidates | Where-Object Id -eq '102').Count -ne 0) { throw 'Unrelated ag_dns.exe process included' }
           if (@($scanResult.Candidates | Where-Object Id -eq 'unrelated').Count -ne 0) { throw 'Unrelated DNS rule included' }

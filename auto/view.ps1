@@ -73,7 +73,7 @@ function Start-LiveStatusCheck {
     Stop-StatusProbe
     $dir = $PathBox.Text.Trim()
     if (!(Test-AntigravityDir $dir)) {
-        Set-StatusView '#FF9F0A' 'Укажите папку Antigravity' 'Нажмите «Папка» и выберите каталог приложения.'
+        Set-StatusView '#FF9F0A' 'Antigravity не найдена' 'Повторите поиск или укажите расположение приложения.'
         return
     }
     $script:statusDir = $dir
@@ -89,7 +89,17 @@ function Start-LiveStatusCheck {
 
 $InstallBtn.Add_Click({ Start-Action $false })
 $RestoreBtn.Add_Click({ Start-Action $true })
-$ConflictsBtn.Add_Click({ [void](Select-AntigravityFolder) })
+$ConflictsBtn.Add_Click({
+    if ($InstallUiState.InChildDialog -or $InstallUiState.Worker) { return }
+    $InstallUiState.InChildDialog = $true
+    try {
+        & (Join-Path $PSScriptRoot 'Conflicts.ps1') -OwnerWindow $win -AppPath $PathBox.Text.Trim() -EngineDll $glassDllPath -Bundled
+    } catch {
+        Show-ResultModal 'Ошибка поиска старых патчей' $_.Exception.Message $true
+    } finally {
+        $InstallUiState.InChildDialog = $false
+    }
+})
 $RestoreBtn.ToolTip = 'Отключить перехват запуска, восстановить language_server.exe и удалить папку «Antigravity Russki»'
 $InstallUiState.InstallLabel.FontSize = 15
 $win.Add_Closing({ Stop-StatusProbe })
