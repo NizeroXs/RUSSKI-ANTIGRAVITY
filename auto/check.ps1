@@ -1,10 +1,11 @@
-function Start-LiveStatusCheck {
+﻿function Start-LiveStatusCheck {
     $dir = $PathBox.Text.Trim()
     if (!(Test-AntigravityDir $dir)) {
         Set-StatusView '#FF9F0A' 'Выберите папку Antigravity' 'Для проверки нужен файл resources\bin\language_server.exe.'
         return
     }
-    $version = (Get-Item -LiteralPath (Join-Path $dir 'Antigravity.exe')).VersionInfo.ProductVersion -replace '^(\d+\.\d+\.\d+)\.0$','$1'
+    $vi = (Get-Item -LiteralPath (Join-Path $dir 'Antigravity.exe')).VersionInfo
+    $version = '{0}.{1}.{2}' -f $vi.ProductMajorPart, $vi.ProductMinorPart, $vi.ProductBuildPart
     $title = "Antigravity $version"
     $file = Join-Path $dir 'resources\bin\language_server.exe'
     $InstallBtn.IsEnabled = $false

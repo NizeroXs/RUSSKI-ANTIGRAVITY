@@ -1,19 +1,35 @@
 [package]
 name = "russki-auto"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 publish = false
 default-run = "russki-auto"
 
+[lib]
+name = "russki_auto"
+path = "src/lib.rs"
+
 [dependencies]
 memchr = "2.7"
-sha2 = "0.10"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Environment",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
 tempfile = "3"
-windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
-opt-level = "s"
-lto = true
+opt-level = "z"
+lto = "fat"
 strip = true
 codegen-units = 1
 panic = "abort"

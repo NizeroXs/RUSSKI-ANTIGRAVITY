@@ -1,5 +1,185 @@
 use std::{env, fs, path::PathBuf, process::Command};
 
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    fn RtlGetCompressionWorkSpaceSize(
+        compression_format_and_engine: u16,
+        compress_buffer_work_space_size: *mut u32,
+        compress_fragment_work_space_size: *mut u32,
+    ) -> i32;
+    fn RtlCompressBuffer(
+        compression_format_and_engine: u16,
+        uncompressed_buffer: *const u8,
+        uncompressed_buffer_size: u32,
+        compressed_buffer: *mut u8,
+        compressed_buffer_size: u32,
+        uncompressed_chunk_size: u32,
+        final_compressed_size: *mut u32,
+        work_space: *mut u8,
+    ) -> i32;
+    fn RtlDecompressBufferEx(
+        compression_format: u16,
+        uncompressed_buffer: *mut u8,
+        uncompressed_buffer_size: u32,
+        compressed_buffer: *const u8,
+        compressed_buffer_size: u32,
+        final_uncompressed_size: *mut u32,
+        work_space: *mut u8,
+    ) -> i32;
+}
+
+#[link(name = "bcrypt")]
+unsafe extern "system" {
+    fn BCryptOpenAlgorithmProvider(
+        ph_algorithm: *mut *mut core::ffi::c_void,
+        psz_alg_id: *const u16,
+        psz_implementation: *const u16,
+        dw_flags: u32,
+    ) -> i32;
+    fn BCryptCloseAlgorithmProvider(h_algorithm: *mut core::ffi::c_void, dw_flags: u32) -> i32;
+    fn BCryptHash(
+        h_algorithm: *mut core::ffi::c_void,
+        pb_secret: *const u8,
+        cb_secret: u32,
+        pb_input: *const u8,
+        cb_input: u32,
+        pb_output: *mut u8,
+        cb_output: u32,
+    ) -> i32;
+}
+
+fn sha256_tag16(input: &[u8]) -> String {
+    let alg_name: Vec<u16> = "SHA256\0".encode_utf16().collect();
+    let mut alg: *mut core::ffi::c_void = std::ptr::null_mut();
+    let mut digest = [0u8; 32];
+    unsafe {
+        assert_eq!(
+            BCryptOpenAlgorithmProvider(&mut alg, alg_name.as_ptr(), std::ptr::null(), 0),
+            0
+        );
+        let st = BCryptHash(
+            alg,
+            std::ptr::null(),
+            0,
+            input.as_ptr(),
+            input.len() as u32,
+            digest.as_mut_ptr(),
+            digest.len() as u32,
+        );
+        BCryptCloseAlgorithmProvider(alg, 0);
+        assert_eq!(st, 0);
+    }
+    digest[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn compress_xpress_huff(input: &[u8]) -> Vec<u8> {
+    const FORMAT_AND_ENGINE: u16 = 0x0104; // COMPRESSION_FORMAT_XPRESS_HUFF | COMPRESSION_ENGINE_MAXIMUM
+    unsafe {
+        let mut ws_buf_sz = 0u32;
+        let mut ws_frag_sz = 0u32;
+        assert_eq!(
+            RtlGetCompressionWorkSpaceSize(FORMAT_AND_ENGINE, &mut ws_buf_sz, &mut ws_frag_sz),
+            0
+        );
+        let mut workspace = vec![0u8; ws_buf_sz as usize];
+        let mut out = vec![0u8; input.len() + input.len() / 8 + 1024];
+        let mut final_sz = 0u32;
+        let status = RtlCompressBuffer(
+            FORMAT_AND_ENGINE,
+            input.as_ptr(),
+            input.len() as u32,
+            out.as_mut_ptr(),
+            out.len() as u32,
+            4096,
+            &mut final_sz,
+            workspace.as_mut_ptr(),
+        );
+        assert_eq!(status, 0, "RtlCompressBuffer XPRESS_HUFF failed: {status:#x}");
+        out.truncate(final_sz as usize);
+
+        let mut d_ws = vec![0u8; ws_frag_sz as usize];
+        let mut verify = vec![0u8; input.len()];
+        let mut verify_sz = 0u32;
+        let d_status = RtlDecompressBufferEx(
+            4,
+            verify.as_mut_ptr(),
+            verify.len() as u32,
+            out.as_ptr(),
+            out.len() as u32,
+            &mut verify_sz,
+            d_ws.as_mut_ptr(),
+        );
+        assert_eq!(d_status, 0, "XPRESS_HUFF round-trip verify failed");
+        assert_eq!(verify_sz as usize, input.len());
+        assert_eq!(verify, input);
+        out
+    }
+}
+
+/// Safely strip full-line comments, leading indentation, and blank lines inside the C# block and PS1.
+/// Keeps every string literal and XAML tag untouched for bit-identical runtime behavior.
+fn minify_embedded_ps(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    let mut in_cs = false;
+    let mut in_xaml = false;
+    for line in src.lines() {
+        let trimmed = line.trim();
+        if trimmed == "$glassCs = @'" {
+            in_cs = true;
+            out.push_str(trimmed);
+            out.push('\n');
+            continue;
+        }
+        if in_cs && trimmed == "'@" {
+            in_cs = false;
+            out.push_str(trimmed);
+            out.push('\n');
+            continue;
+        }
+        if trimmed.starts_with("[xml]$xaml = @\"") {
+            in_xaml = true;
+            out.push_str(trimmed);
+            out.push('\n');
+            continue;
+        }
+        if in_xaml && trimmed == "\"@" {
+            in_xaml = false;
+            out.push_str(trimmed);
+            out.push('\n');
+            continue;
+        }
+        if trimmed.is_empty() {
+            continue;
+        }
+        if in_cs && trimmed.starts_with("//") {
+            continue;
+        }
+        if in_xaml && trimmed.starts_with("<!--") && trimmed.ends_with("-->") {
+            continue;
+        }
+        if !in_cs && !in_xaml && trimmed.starts_with('#') {
+            continue;
+        }
+        out.push_str(trimmed);
+        out.push('\n');
+    }
+    out
+}
+
+fn strip_dead_conflicts_cs(mut glass_cs: String) -> String {
+    if let Some(start) = glass_cs.find("    public static object[] LoadOrRenderConflictsTextures(") {
+        if let Some(rel_end) = glass_cs[start..].find("    public static void PruneStaleCacheAsync(") {
+            glass_cs.replace_range(start..start + rel_end, "");
+        }
+    }
+    if let Some(start) = glass_cs.find("    public static object[] RenderConflictsGuiTextures(") {
+        if let Some(rel_end) = glass_cs[start..].find("}\n\npublic sealed class LiquidWaterSession") {
+            glass_cs.replace_range(start..start + rel_end, "");
+        }
+    }
+    glass_cs
+}
+
 fn main() {
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     for name in [
@@ -21,25 +201,54 @@ fn main() {
         let rest = &source[start..];
         &rest[..rest.find(to).unwrap_or_else(|| panic!("Missing {to}"))]
     };
-    // Share the audited installer, renderer and controls with the classic kit.
+
+    let raw_glass_cs = section("$glassCs = @'", "$manifestPath =");
+    let slim_glass_cs = strip_dead_conflicts_cs(raw_glass_cs.to_owned());
+    let cs_tag = sha256_tag16(slim_glass_cs.as_bytes());
+
+    let safe_fast_paths = r#"    $fastPaths = @()
+    if ($env:LOCALAPPDATA) { $fastPaths += (Join-Path $env:LOCALAPPDATA 'Programs\Antigravity'); $fastPaths += (Join-Path $env:LOCALAPPDATA 'Programs\Antigravity IDE') }
+    $localAppData = [Environment]::GetFolderPath('LocalApplicationData')
+    if ($localAppData) { $fastPaths += (Join-Path $localAppData 'Programs\Antigravity') }
+    if ($env:ProgramFiles) { $fastPaths += (Join-Path $env:ProgramFiles 'Antigravity') }
+    if (${env:ProgramFiles(x86)}) { $fastPaths += (Join-Path ${env:ProgramFiles(x86)} 'Antigravity') }
+    if ($env:ProgramW6432) { $fastPaths += (Join-Path $env:ProgramW6432 'Antigravity') }
+    $fastPaths += @('C:\Antigravity', 'D:\Antigravity', 'D:\Programs\Antigravity')
+"#;
+
+    let icon_loader_old = r#"    if (Test-Path -LiteralPath $icoCand -PathType Leaf) {
+        $icons = [System.Windows.Media.Imaging.IconBitmapDecoder]::Create([Uri]$icoCand, [System.Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat, [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad)
+        $win.Icon = $icons.Frames[$icons.Frames.Count - 1]
+        $win.FindName('BrandMark').Source = $icons.Frames[$icons.Frames.Count - 1]
+    }"#;
+    let icon_loader_new = r#"    if (Test-Path -LiteralPath $icoCand -PathType Leaf) {
+        $fsIco = [IO.File]::OpenRead($icoCand)
+        try {
+            $icons = [System.Windows.Media.Imaging.IconBitmapDecoder]::Create($fsIco, [System.Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat, [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad)
+            $bestFrame = $icons.Frames | Sort-Object PixelWidth | Select-Object -Last 1
+            $win.Icon = $bestFrame
+            $win.FindName('BrandMark').Source = $bestFrame
+        } finally { $fsIco.Dispose() }
+    }"#;
+
+    let orig_fast_paths = section("    $fastPaths = @(", "    foreach ($p in $fastPaths) {");
+
+    // 1. Build auto.ps1 (Liquid Glass UI + thin Rust CLI bridge)
     let mut script = String::from(
-        "\u{feff}param([string]$Action, [string]$AppPath)\n$ErrorActionPreference='Stop'\n",
+        "\u{feff}param([string]$Action, [string]$AppPath)\n$ErrorActionPreference='Stop'\n$ErrorMessage=$env:RUSSKI_ERROR\n",
     );
     script.push_str(section(
-        "function Get-FileSha256",
-        "        if ($Russian -and $currentAsar -ne",
+        "function Test-AntigravityDir",
+        "function Get-BackupDir",
     ));
-    script.push_str(section(
-        "        if ((Get-FileSha256 $server) -ne $currentRegion",
-        "function Get-RunningAntigravityProcesses",
-    ));
-    script.push_str(&fs::read_to_string("engine.ps1").unwrap());
+    script.push_str(&fs::read_to_string("engine.ps1").unwrap().replace("\r\n", "\n"));
     script.push('\n');
-    script.push_str(section("$glassCs = @'", "$manifestPath ="));
-    script.push_str(section(
-        "Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase",
-        "$subHintText =",
+    script.push_str(&slim_glass_cs);
+    script.push_str("Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase\n");
+    script.push_str(&format!(
+        "$csTag='{cs_tag}'\n$glassCacheDir = Get-GlassCacheDir $targetDir\n"
     ));
+    script.push_str(section("$glassDllPath =", "$subHintText ="));
     script.push_str("$subHintText = 'Автоматический патч региона'\n");
     script.push_str(section("$winTitle =", "function Apply-StatusResult"));
     script.push_str(section(
@@ -50,11 +259,13 @@ fn main() {
         "$ModalCloseBtn.Add_Click",
         "function Stop-AntigravityProcesses",
     ));
-    script.push_str(&fs::read_to_string("view.ps1").unwrap());
+    script.push_str(&fs::read_to_string("view.ps1").unwrap().replace("\r\n", "\n"));
     script.push('\n');
     script.push_str(&source[source.find("$win.Add_Closed((").unwrap()..]);
-    script.push_str("\nif ($failure) { exit 12 }\n");
+
     for (old, new) in [
+        (orig_fast_paths, safe_fast_paths),
+        (icon_loader_old, icon_loader_new),
         ("Старые патчи", "Папка"),
         (
             "Поиск прошлых установленных патчеров на Antigravity",
@@ -66,7 +277,7 @@ fn main() {
         ),
         (
             "Резервная копия оригиналов сохраняется автоматически",
-            "При запуске через ярлык проверим патч и при необходимости установим его локально.",
+            "Файлы лежат рядом с Antigravity в папке «Antigravity Russki»",
         ),
         (
             "Foreground=\"#8596AE\" FontSize=\"12\"",
@@ -81,25 +292,46 @@ fn main() {
             "& $scriptFile -Action $act -AppPath $dir",
         ),
         (
-            "$ui.RefreshAfterModal = $true",
-            "$ui.RefreshAfterModal = $false",
+            "Show-ResultModal 'Не удалось выполнить действие' $errMsg $true",
+            "Show-GitHubErrorModal 'Не удалось выполнить действие' $errMsg",
+        ),
+        (
+            "MaxHeight=\"34\"",
+            "MaxHeight=\"48\"",
+        ),
+        (
+            "MaxWidth=\"414\" Margin=\"32,10,32,82\"",
+            "MaxWidth=\"420\" Margin=\"30,8,30,74\"",
+        ),
+        (
+            "FontSize=\"13\" LineHeight=\"19\" TextWrapping=\"Wrap\" TextAlignment=\"Center\"\n                                       MaxHeight=\"82\" TextTrimming=\"CharacterEllipsis\"",
+            "FontSize=\"12.2\" LineHeight=\"16.5\" TextWrapping=\"Wrap\" TextAlignment=\"Center\"\n                                       MaxHeight=\"100\" TextTrimming=\"CharacterEllipsis\"",
         ),
     ] {
         assert!(script.contains(old), "Installer template changed: {old}");
         script = script.replace(old, new);
     }
     assert!(!script.contains("localize.cjs"));
-    fs::write(output.join("auto.ps1"), script).unwrap();
-    // The diagnostic executable only embeds the shared window and directory picker.
+    assert!(!script.contains("[RegionPatch]"));
+
+    let script_min = minify_embedded_ps(&script);
+    let script_bytes = script_min.as_bytes();
+    fs::write(output.join("auto.ps1.xh"), compress_xpress_huff(script_bytes)).unwrap();
+    fs::write(output.join("auto.ps1.len"), script_bytes.len().to_string()).unwrap();
+
+    // 2. Build check.ps1 (read-only diagnostic UI)
     let mut check = String::from("\u{feff}$ErrorActionPreference='Stop'\n");
     check.push_str(section(
         "function Test-AntigravityDir",
         "function Get-BackupDir",
     ));
     check.push_str("$detected = Find-AntigravityLocation\n$targetDir = $detected.Path\n");
-    check.push_str(section("$glassCs = @'", "$manifestPath ="));
+    check.push_str("$script:ExpectedVersion = if ($detected.Found) { $vi = (Get-Item -LiteralPath (Join-Path $targetDir 'Antigravity.exe')).VersionInfo; '{0}.{1}.{2}' -f $vi.ProductMajorPart, $vi.ProductMinorPart, $vi.ProductBuildPart } else { '' }\n");
+    check.push_str(&slim_glass_cs);
     check.push_str("Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase\n");
-    check.push_str("$csTag='check01'\n$glassCacheDir=Join-Path $env:LOCALAPPDATA 'Russki Antigravity\\Check'\n");
+    check.push_str(&format!(
+        "$csTag='{cs_tag}'\n$glassCacheDir=Join-Path $env:LOCALAPPDATA 'Russki Antigravity\\Check'\n"
+    ));
     check.push_str(section("$glassDllPath =", "$subHintText ="));
     check.push_str(
         "$subHintText='Проверка патча региона'\n$winTitle='Russki Antigravity — Проверка'\n",
@@ -113,10 +345,12 @@ fn main() {
         "$ModalCloseBtn.Add_Click",
         "$InstallUiState.Timer.Interval",
     ));
-    check.push_str(&fs::read_to_string("check.ps1").unwrap());
+    check.push_str(&fs::read_to_string("check.ps1").unwrap().replace("\r\n", "\n"));
     check.push('\n');
     check.push_str(&source[source.find("$win.Add_Closed((").unwrap()..]);
     for (old, new) in [
+        (orig_fast_paths, safe_fast_paths),
+        (icon_loader_old, icon_loader_new),
         ("Старые патчи", "Папка"),
         (
             "Поиск прошлых установленных патчеров на Antigravity",
@@ -140,6 +374,15 @@ fn main() {
             "M 2.5,5.5 L 2.5,2 L 6,2 M 2.5,3.8 A 5.2,5.2 0 1 1 2.2,9.2",
             "M 7,1 A 6,6 0 1 1 6.99,1 M 7,6 L 7,10 M 7,4 L 7,4.1",
         ),
+        ("MaxHeight=\"34\"", "MaxHeight=\"48\""),
+        (
+            "MaxWidth=\"414\" Margin=\"32,10,32,82\"",
+            "MaxWidth=\"420\" Margin=\"30,8,30,74\"",
+        ),
+        (
+            "FontSize=\"13\" LineHeight=\"19\" TextWrapping=\"Wrap\" TextAlignment=\"Center\"\n                                       MaxHeight=\"82\" TextTrimming=\"CharacterEllipsis\"",
+            "FontSize=\"12.2\" LineHeight=\"16.5\" TextWrapping=\"Wrap\" TextAlignment=\"Center\"\n                                       MaxHeight=\"100\" TextTrimming=\"CharacterEllipsis\"",
+        ),
     ] {
         assert!(check.contains(old), "Missing checker template: {old}");
         check = check.replace(old, new);
@@ -156,7 +399,11 @@ fn main() {
             "Unexpected checker code: {forbidden}"
         );
     }
-    fs::write(output.join("check.ps1"), check).unwrap();
+    let check_min = minify_embedded_ps(&check);
+    let check_bytes = check_min.as_bytes();
+    fs::write(output.join("check.ps1.xh"), compress_xpress_huff(check_bytes)).unwrap();
+    fs::write(output.join("check.ps1.len"), check_bytes.len().to_string()).unwrap();
+
     let rc = output.join("icon.rc");
     let res = output.join("icon.res");
     fs::write(&rc, "1 ICON \"../assets/installer.ico\"\n").unwrap();

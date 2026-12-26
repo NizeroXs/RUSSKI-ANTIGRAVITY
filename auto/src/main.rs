@@ -1,77 +1,55 @@
 #![windows_subsystem = "windows"]
-use sha2::{Digest, Sha256};
+
+use russki_auto::{ifeo, patch, win};
 use std::env;
-use std::fs::{self, File};
-use std::io::{self, Read};
+use std::ffi::OsStr;
+use std::fs;
+use std::io::{self, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
 
-fn state_dir() -> io::Result<PathBuf> {
-    env::var_os("LOCALAPPDATA")
-        .map(|dir| PathBuf::from(dir).join(r"Russki Antigravity\Auto"))
-        .ok_or_else(|| io::Error::other("Не удалось определить каталог пользователя."))
+const AUTO_PS1_XH: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/auto.ps1.xh"));
+const AUTO_PS1_LEN_STR: &str = include_str!(concat!(env!("OUT_DIR"), "/auto.ps1.len"));
+const LOCK_TIMEOUT_MS: u32 = 15_000;
+
+fn lock_name_for(app_dir: &Path) -> String {
+    let clean = win::strip_unc_prefix(
+        &fs::canonicalize(app_dir).unwrap_or_else(|_| app_dir.to_path_buf()),
+    )
+    .to_lowercase();
+    let tag = win::sha256_hex(clean.as_bytes())
+        .map(|h| h[..12].to_owned())
+        .unwrap_or_else(|| "default".to_owned());
+    format!(r"Local\RusskiAg_{tag}")
 }
 
-fn registration() -> io::Result<(PathBuf, String)> {
-    let text = fs::read_to_string(state_dir()?.join("launch.txt"))?;
-    let mut fields = text.lines();
-    let dir = PathBuf::from(fields.next().unwrap_or_default());
-    let hash = fields.next().unwrap_or_default();
-    if !dir.is_absolute()
-        || hash.len() != 64
-        || !hash.bytes().all(|b| b.is_ascii_hexdigit())
-        || fields.next().is_some()
-    {
-        return Err(io::Error::other("Повторите установку автопатча."));
-    }
-    Ok((dir, hash.to_owned()))
-}
+fn run_ui(action: &str, app: &Path, error_message: Option<&str>) -> io::Result<()> {
+    let expected_len: usize = AUTO_PS1_LEN_STR
+        .trim()
+        .parse()
+        .map_err(|_| io::Error::other("Повреждён размер встроенного интерфейса."))?;
+    let script_bytes = win::xpress_huff_decompress(AUTO_PS1_XH, expected_len)?;
 
-fn fingerprint(path: &Path) -> io::Result<String> {
-    let mut file = File::open(path)?;
-    let mut hash = Sha256::new();
-    let mut buf = vec![0u8; 256 * 1024];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hash.update(&buf[..n]);
-    }
-    Ok(format!("{:x}", hash.finalize()))
-}
-
-// Only installation, a changed file or an explicit UI request needs WPF/PowerShell.
-fn run_installer(action: &str, app: &Path) -> io::Result<bool> {
-    let temp = tempfile::Builder::new().prefix("RusskiAuto-").tempdir()?;
+    let temp = win::TempDirGuard::new("RusskiAuto-")?;
     let script = temp.path().join("auto.ps1");
-    fs::write(
-        &script,
-        include_bytes!(concat!(env!("OUT_DIR"), "/auto.ps1")),
-    )?;
-    fs::write(
-        temp.path().join("installer.ico"),
-        include_bytes!("../../assets/installer.ico"),
-    )?;
-    fs::write(
-        temp.path().join("catalog.json"),
-        include_bytes!("../catalog.json"),
-    )?;
+    fs::write(&script, script_bytes)?;
+    let _ = win::extract_self_icon_to(&temp.path().join("installer.ico"));
+
     let system = env::var_os("SystemRoot").ok_or_else(|| io::Error::other("SystemRoot"))?;
     let ps = PathBuf::from(system).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
     let mut command = Command::new(ps);
     command
         .creation_flags(0x08000000)
         .env("RUSSKI_SOURCE", env::current_exe()?)
+        .env("RUSSKI_ERROR", error_message.unwrap_or(""))
         .args([
             "-NoLogo",
             "-NoProfile",
             "-NonInteractive",
             "-STA",
             "-ExecutionPolicy",
-            "RemoteSigned",
+            "Bypass",
             "-File",
         ])
         .arg(&script)
@@ -80,64 +58,233 @@ fn run_installer(action: &str, app: &Path) -> io::Result<bool> {
         command.arg("-AppPath").arg(app);
     }
     let output = command.output()?;
-    match output.status.code() {
-        Some(0) => Ok(true),
-        Some(12) => Ok(false),
-        _ => Err(io::Error::other(format!(
-            "Ошибка запуска установщика. {}",
+    if !output.status.success() {
+        return Err(io::Error::other(format!(
+            "Ошибка интерфейса: {}",
             String::from_utf8_lossy(&output.stderr)
                 .chars()
                 .take(400)
                 .collect::<String>()
-        ))),
+        )));
     }
-}
-
-fn launch() -> io::Result<()> {
-    let (dir, expected) = match registration() {
-        Ok(value) => value,
-        Err(_) => return run_installer("gui", Path::new("")).map(|_| ()),
-    };
-    let server = dir.join(r"resources\bin\language_server.exe");
-    let exe = dir.join("Antigravity.exe");
-    if !exe.is_file()
-        || !dir.join("resources/app.asar").is_file()
-        || fingerprint(&server).ok().as_ref() != Some(&expected)
-    {
-        if !run_installer("sync", &dir)? {
-            return Ok(());
-        }
-        let (updated, verified) = registration()?;
-        if updated != dir || fingerprint(&server)? != verified {
-            return Err(io::Error::other(
-                "Файлы изменились во время проверки. Повторите запуск.",
-            ));
-        }
-    }
-    Command::new(exe)
-        .current_dir(dir)
-        .args(env::args_os().skip(2))
-        .spawn()?;
     Ok(())
 }
 
-fn main() {
-    let result = if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--launch")) {
-        launch()
-    } else {
-        run_installer("gui", Path::new("")).map(|_| ())
-    };
-    if let Err(error) = result {
-        let msg: Vec<u16> = error.to_string().encode_utf16().chain([0]).collect();
-        // Both strings are NUL-terminated and live throughout the modal call.
-        unsafe {
-            MessageBoxW(
-                std::ptr::null_mut(),
-                msg.as_ptr(),
-                windows_sys::w!("Russki Antigravity"),
-                MB_ICONERROR,
-            );
+fn resolve_app_dir_from_tail(tail: &[u16]) -> Option<PathBuf> {
+    if let Some(cfg) = ifeo::read_configured_app_dir() {
+        if cfg.join("Antigravity.exe").is_file() {
+            return Some(cfg);
         }
-        std::process::exit(1);
+    }
+    let args = win::split_windows_args(tail);
+    let first = args.first()?;
+    let p = Path::new(first);
+    if p.is_absolute() && p.is_file() {
+        return p.parent().map(Path::to_path_buf);
+    }
+    None
+}
+
+fn handle_ifeo() -> io::Result<()> {
+    let raw = win::raw_command_line_wide();
+    let tail = win::extract_forwarded_cmdline(&raw, "--ifeo").ok_or_else(|| {
+        io::Error::other("Не удалось разобрать параметры запуска Antigravity (--ifeo).")
+    })?;
+    let app_dir = resolve_app_dir_from_tail(&tail).ok_or_else(|| {
+        io::Error::other(
+            "Не найдена папка Antigravity. Запустите RusskiAuto.exe и укажите её вручную.",
+        )
+    })?;
+    let target_exe = app_dir.join("Antigravity.exe");
+
+    // Fast path (<0.1ms): forward Electron child processes untouched.
+    if win::is_electron_child(&tail) {
+        return win::spawn_bypassing_ifeo(&target_exe, &tail);
+    }
+
+    let result = {
+        let _guard = win::acquire_mutex_timeout(&lock_name_for(&app_dir), LOCK_TIMEOUT_MS)?;
+        patch::ensure_patched(&app_dir)
+    };
+
+    match result {
+        Ok(_) => win::spawn_bypassing_ifeo(&target_exe, &tail),
+        Err(reason) => run_ui("error", &app_dir, Some(&reason)),
+    }
+}
+
+fn cli_status(dir: &Path) -> Result<String, String> {
+    patch::validate_app_dir(dir)?;
+    let version = patch::app_version(dir);
+    let hook = if ifeo::is_hook_active_for(dir) { "1" } else { "0" };
+    let server = dir.join(r"resources\bin\language_server.exe");
+    match patch::inspect_file_retry(&server) {
+        Ok(report) => {
+            let status = report.status();
+            let detail = match status {
+                "mixed" => format!(
+                    "Частичный патч: исходных — {}, изменённых — {}.",
+                    report.original, report.changed
+                ),
+                "unknown" => report.describe_unknown(),
+                _ => String::new(),
+            };
+            Ok(format!(
+                "{version}\n{hook}\n{status}\n{}\n{}\n{detail}",
+                report.original, report.changed
+            ))
+        }
+        Err(err) => {
+            let detail = patch::friendly_io_error("Ошибка чтения language_server.exe", &err);
+            Ok(format!("{version}\n{hook}\nerror\n0\n0\n{detail}"))
+        }
+    }
+}
+
+fn cli_install(dir: &Path) -> Result<String, String> {
+    let _guard = win::acquire_mutex_timeout(&lock_name_for(dir), LOCK_TIMEOUT_MS)
+        .map_err(|e| e.to_string())?;
+    let outcome = patch::ensure_patched(dir)?;
+    let current_exe = env::current_exe().map_err(|e| e.to_string())?;
+    if let Err(err) = ifeo::install_hook(dir, &current_exe) {
+        // Roll back only if this call just applied the patch (atomic install on UAC cancel).
+        if !outcome.already_patched {
+            let _ = patch::restore_original(dir);
+        }
+        return Err(err);
+    }
+    let folder_name = patch::patcher_dir(dir)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Antigravity Russki".to_owned());
+    if outcome.already_patched {
+        Ok(format!(
+            "Патч подтверждён ({}), автоперехват включён. Файлы лежат рядом в папке «{folder_name}».",
+            outcome.replacements
+        ))
+    } else {
+        Ok(format!(
+            "Патч установлен ({}), автоперехват включён. Файлы лежат рядом в папке «{folder_name}».",
+            outcome.replacements
+        ))
+    }
+}
+
+fn cli_restore(dir: &Path) -> Result<String, String> {
+    let _guard = win::acquire_mutex_timeout(&lock_name_for(dir), LOCK_TIMEOUT_MS)
+        .map_err(|e| e.to_string())?;
+    // Restore BEFORE deleting `<parent>\<name> Russki\backups`.
+    let restore_outcome = patch::restore_original(dir)?;
+    let remove_backups = matches!(
+        restore_outcome,
+        patch::RestoreOutcome::Restored { .. } | patch::RestoreOutcome::AlreadyOriginal { .. }
+    );
+    ifeo::remove_hook(dir, remove_backups)?;
+    let folder_name = patch::patcher_dir(dir)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Antigravity Russki".to_owned());
+    match restore_outcome {
+        patch::RestoreOutcome::Restored { .. } => Ok(format!(
+            "Перехват отключён, папка «{folder_name}» удалена. Исходный language_server.exe восстановлен (официальная локализация сохранена)."
+        )),
+        patch::RestoreOutcome::AlreadyOriginal { .. } => Ok(format!(
+            "Перехват отключён, папка «{folder_name}» удалена. Исходный language_server.exe уже установлен."
+        )),
+        patch::RestoreOutcome::SkippedNoBackup { version } => Ok(format!(
+            "Перехват отключён. Резервная копия для Antigravity {version} не найдена — файлы приложения не изменены."
+        )),
+        patch::RestoreOutcome::SkippedUnknown { reason, .. } => Ok(format!(
+            "Перехват отключён без изменения файлов Antigravity ({reason})."
+        )),
+    }
+}
+
+fn write_cli_result(res: Result<String, String>) -> ! {
+    match res {
+        Ok(msg) => {
+            let _ = io::stdout().write_all(msg.as_bytes());
+            let _ = io::stdout().flush();
+            std::process::exit(0);
+        }
+        Err(err) => {
+            let _ = io::stdout().write_all(err.as_bytes());
+            let _ = io::stdout().flush();
+            std::process::exit(1);
+        }
+    }
+}
+
+fn main() {
+    let mut args = env::args_os().skip(1);
+    let first = args.next();
+    match first.as_deref() {
+        Some(a) if a == OsStr::new("--ifeo") => {
+            if let Err(err) = handle_ifeo() {
+                win::show_error_box("Russki Antigravity", &err.to_string());
+                std::process::exit(1);
+            }
+        }
+        Some(a) if a == OsStr::new("--cli-config-dir") => {
+            if let Some(dir) = ifeo::read_configured_app_dir() {
+                write_cli_result(Ok(win::strip_unc_prefix(&dir)));
+            }
+            std::process::exit(1);
+        }
+        Some(a) if a == OsStr::new("--cli-status") => {
+            let Some(dir) = args.next() else {
+                std::process::exit(2);
+            };
+            write_cli_result(cli_status(Path::new(&dir)));
+        }
+        Some(a) if a == OsStr::new("--cli-install") => {
+            let Some(dir) = args.next() else {
+                std::process::exit(2);
+            };
+            write_cli_result(cli_install(Path::new(&dir)));
+        }
+        Some(a) if a == OsStr::new("--cli-restore") => {
+            let Some(dir) = args.next() else {
+                std::process::exit(2);
+            };
+            write_cli_result(cli_restore(Path::new(&dir)));
+        }
+        Some(a) if a == OsStr::new("--register-ifeo") => {
+            let (Some(dir), Some(src)) = (args.next(), args.next()) else {
+                std::process::exit(2);
+            };
+            if let Err(err) = ifeo::register_ifeo_elevated(Path::new(&dir), Path::new(&src)) {
+                let _ = writeln!(io::stderr(), "{err}");
+                std::process::exit(1);
+            }
+        }
+        Some(a) if a == OsStr::new("--unregister-ifeo") => {
+            let dir_opt = args.next();
+            let remove_backups = args
+                .next()
+                .map(|s| s == OsStr::new("clean"))
+                .unwrap_or(false);
+            if let Err(err) = ifeo::unregister_ifeo_elevated(
+                dir_opt.as_deref().map(Path::new),
+                remove_backups,
+            ) {
+                let _ = writeln!(io::stderr(), "{err}");
+                std::process::exit(1);
+            }
+        }
+        Some(a) if a == OsStr::new("--cli-dump-icon") => {
+            let Some(dst) = args.next() else {
+                std::process::exit(2);
+            };
+            if win::extract_self_icon_to(Path::new(&dst)).is_err() {
+                std::process::exit(1);
+            }
+        }
+        _ => {
+            if let Err(err) = run_ui("gui", Path::new(""), None) {
+                win::show_error_box("Russki Antigravity", &err.to_string());
+                std::process::exit(1);
+            }
+        }
     }
 }

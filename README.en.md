@@ -1,106 +1,49 @@
 <div align="center">
 
-<h2>🍎 Using macOS or 🐧 Linux?</h2>
-
-<p>
-  <a href="https://sourceforge.net/projects/open-antigravity-patcher/files/">
-    <img src="https://img.shields.io/badge/Download_for_macOS-SourceForge-0071E3?style=for-the-badge&logo=apple&logoColor=white" alt="Open Antigravity Patcher by AvenCores (SourceForge)" height="38">
-  </a>
-</p>
-
-<p><sub><strong>🍎 macOS (Open Antigravity Patcher by AvenCores):</strong> the original GitHub page is currently unavailable (404); download on <a href="https://sourceforge.net/projects/open-antigravity-patcher/files/">SourceForge</a>.<br>Mac alternatives: <a href="https://github.com/RendeRR/antigravity-patcher">RendeRR</a> · <a href="https://github.com/QNIX-Dev/eligibility-antigravity-patcher">QNIX-Dev</a> · <a href="https://github.com/pdnczone/open-antigravity-patcher">pdnczone</a> · <a href="https://github.com/cu-e/antigravity-region-fix">cu-e</a> · <a href="https://github.com/etosheartem/ag-repatch">ag-repatch</a></sub></p>
-
-<p><sub><strong>🐧 Linux (the simplest patchers to bypass the regional restriction):</strong><br>
-• <a href="https://github.com/dalroot/antigravity-cleaner"><strong>dalroot/antigravity-cleaner</strong></a> — ready-to-use binary with no dependencies, or one-command install (<code>curl -fsSL https://raw.githubusercontent.com/dalroot/antigravity-cleaner/main/install.sh | bash</code>)<br>
-• <a href="https://github.com/QNIX-Dev/eligibility-antigravity-patcher"><strong>QNIX-Dev/eligibility-antigravity-patcher</strong></a> — simple Python script with no third-party libraries (automatically finds Antigravity on your system)<br>
-• <a href="https://github.com/RendeRR/antigravity-patcher"><strong>RendeRR/antigravity-patcher</strong></a> — single Python script (<code>python3 antigravity_patcher.py patch</code>)</sub></p>
-
-</div>
-
-<sub><em>The listed macOS and Linux projects are independent third-party developments.</em></sub>
-
-<hr>
-
-<div align="center">
-
 <h1>Russki Antigravity</h1>
 
-<p><strong>Russian localizer + Google account region association bypass patcher</strong></p>
+<p><strong>Standalone Rust auto-patcher for Antigravity region checks (Windows 10/11 x64)</strong></p>
 
 <p>
   <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
-    <img src="https://img.shields.io/badge/Download-Russki_Antigravity_v2.41.2-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
+    <img src="https://img.shields.io/badge/Download-Russki_Antigravity_v3.0.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
   </a>
-  <img src="https://img.shields.io/badge/Antigravity-2.41.2-1C2838?style=for-the-badge" alt="Antigravity 2.41.2">
+  <img src="https://img.shields.io/badge/Rust-376_KB_EXE_%7C_174_KB_7z-orange?style=for-the-badge&logo=rust&logoColor=white" alt="Rust EXE size">
+  <img src="https://img.shields.io/badge/Background-0%25_CPU_%2F_0_MB_RAM-30D158?style=for-the-badge" alt="Zero background">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
-  <img src="https://img.shields.io/badge/UI-iOS_27_Liquid_Glass-28A7FF?style=for-the-badge" alt="iOS 27 Liquid Glass UI">
 </p>
 
 <p>
   <a href="README.md">Русский</a> ·
-  <a href="README.en.md">English</a> ·
-  <a href="README.be.md">Беларуская</a> ·
-  <a href="README.zh-CN.md">简体中文</a> ·
-  <a href="README.fa.md">فارسی</a> ·
-  <a href="README.ar.md">العربية</a> ·
-  <a href="README.es.md">Español</a> ·
-  <a href="README.ko.md">한국어</a> ·
-  <a href="README.my.md">မြန်မာ</a> ·
-  <a href="README.ps.md">پښتو</a>
+  <a href="README.en.md">English</a>
 </p>
 
 </div>
 
-All-in-one kit for **Antigravity App 2.41.2** on **Windows 10 and Windows 11 (x64)**: installs both the **Google account region bypass patch** and the **full Russian UI translation** in a single step.
+![Russki Antigravity UI](assets/preview.png)
 
-![Russki Antigravity installer](assets/preview.png)
+Install once and forget: a single standalone Rust executable (`~376 KB`, archive `~174 KB`, **no `Data` folder**), zero background processes, no version/SHA-256 lock, and no network dependency. Official Antigravity localization (`app.asar`) is left untouched.
 
-The installer features a refractive **iOS 27 Liquid Glass** interface over a luminous wave on a black background with interactive water ripples and spring animations. It **automatically detects** Antigravity's path on startup, offers one-click termination of background Antigravity processes before patching, and includes a built-in cleaner (**«Старые патчи»**) for traces of older patchers.
+## How it works
 
-> **For users in unsupported countries:** a working VPN is usually required. Google's official Antigravity list does not include Russia, Belarus, mainland China, Iran, Syria, Afghanistan, North Korea, Myanmar, or Cuba. Google checks both account country and location. Successful account operation and model responses depend on Google's checks. [Google's list](https://antigravity.google/docs/faq).
+- **Zero background usage, no extra shortcuts:** registers a scoped **Windows Image File Execution Options (IFEO)** hook (`UseFilter = 1` + `FilterFullPath` targeting only your `Antigravity.exe`). Intercepts launches from Desktop, Start Menu, taskbar, terminal, `antigravity://`, and auto-updater restarts while instantly bypassing Electron child processes (`--type=...`, `ELECTRON_RUN_AS_NODE`).
+- **Stored right next to Antigravity:** places `RusskiAuto.exe`, `backups\<version>\language_server.original`, and `cache\` in the sibling folder **`<FolderName> Russki`** (e.g., `Antigravity Russki` next to `Antigravity`), protecting them even if an updater wipes the `Antigravity` folder.
+- **Version-independent content scan (~66 ms on 244.2 MB):** single-pass `memchr::memmem` scanner validates the PE64/ARM64 header and required markers (`antigravity`, `language_server`, `_reason`, `_tiers`, `,proto3,oneof`). Silently patches `ineligible` → `inexigible` in memory, verifies the result before writing, and swaps atomically via `ReplaceFileW`.
+- **Silent on success, clear on failure:** opens the **iOS 27 Liquid Glass** window only when there is an error or unrecognized file structure, showing the exact cause and a **`GitHub ↗`** button to check for updates.
+- **Maximally optimized:** uses native Windows `bcrypt.dll` (SHA-256) and `ntdll.dll` (`XPRESS_HUFF`) instead of extra crates, extracts window icons straight from `.rsrc`, and ships as a `7-Zip LZMA` archive (`174 KB`).
 
-## 🌐 Recommended VPN for Antigravity
+## Install / Restore
 
-VPN for Gemini, NotebookLM and Antigravity. According to the sponsor, the service offers allowlists and many servers; compatibility with Antigravity has not been independently checked.
+1. Download **`RUSSKI-ANTIGRAVITY-Auto-Windows-x64.7z`** from the [latest release](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest), extract `Russki Antigravity.exe`, and launch it.
+2. Click **«Установить и включить автопатч»** and approve the one-time UAC prompt.
+3. To uninstall and restore the original `language_server.exe` (keeping `app.asar` untouched), run the app and click **«Восстановить»**.
 
-- [Open the Telegram bot](https://t.me/Geodema_bot?start=p_aa8d022b)
-- [Open the VPN website](https://magnit.help/paa8d022b)
+## Build
 
-## 📦 What to download
+```powershell
+cd auto
+cargo test --locked
+cargo build --release --locked --bins
+```
 
-Releases now provide **one unified archive** combining the region bypass patcher, Russian localization, and the bundled `Node.js` runtime—no extra dependencies required:
-
-| System | Unified Package (Patcher + Russian Translation) | Contents |
-| --- | --- | --- |
-| Windows 11 / 10 (x86-64 / AMD64) | `RUSSKI-ANTIGRAVITY-2.41.2-Windows-x64.zip` | Google account region bypass patch + Russian Antigravity UI |
-
-## ⚡ Installation
-
-1. Open the [latest release page](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) and download **`RUSSKI-ANTIGRAVITY-2.41.2-Windows-x64.zip`**.
-2. **Fully extract the ZIP archive** into a separate folder (right-click ZIP → **Extract All**; do not run files directly from inside the archive).
-3. Open the extracted folder and launch **`УСТАНОВИТЬ.exe`**.
-   - The installer detects Antigravity automatically; if Antigravity is running in the background, it offers to close all processes automatically.
-   - If installed in a non-standard location, a fallback folder prompt appears.
-4. Click **«Установить»** and wait for the **«Готово»** confirmation.
-5. Launch Antigravity.
-
-Google does not list Russia or Belarus as supported countries. VPN and this patch are not an official access method, and access to models depends on Google's account and service checks. [Antigravity FAQ](https://antigravity.google/docs/faq).
-
-## ↩️ Restore original files
-
-Close Antigravity, launch **`УСТАНОВИТЬ.exe`** again from the extracted folder, and click **«Восстановить»**. Rollback uses full backups of the original files (`language_server.exe` and `app.asar`) saved during installation.
-
-## 🛡️ Traces of older patches
-
-The built-in tool [`installer/Conflicts.ps1`](installer/Conflicts.ps1) (**«Старые патчи»** button and automatic startup check) detects known remnants of older third-party patchers (`AG Unlocker` / `AntigravityBypassRussia` / `agy-unlock`): `ag_dns.exe` process and files, mod folders in `ProgramData` and `LocalAppData`, scheduled tasks, services, tagged NRPT DNS rules, `AG_LS_PROXY`, and marked `hosts` blocks. It deletes selected items only after explicit confirmation with automatic backups, leaving VPN clients and unverified settings untouched.
-
-## ⚙️ How it works & compatibility
-
-- **Region patch (2.41.2):** replaces **25 occurrences** of `ineligible` in local `language_server.exe` with an equal-length string after verifying version and SHA-256 checksums. Some occurrences relate to quotas and plans, so full side effects are not completely studied.
-- **Russian localizer:** injects dictionaries and an AST/DOM translation engine into `app.asar` (covering menus, dialogs, quotas, notifications, subagent pills, and model controls). Model names (`Claude`, `Opus`, `Sonnet`, `Gemini`) stay in English; reasoning levels and tool labels are translated, using **«Оркестратор»** for Orchestrator. Project and chat data remain untouched.
-- External websites, third-party plugins, and remote server/AI model outputs may remain in English. Account and model access depend on Google checks and are **not guaranteed**.
-
-## 🙏 Credits & licenses
-
-- Russian localization uses engines and dictionaries from [antigravity-i18n](https://github.com/wadewu-ml/antigravity-i18n/tree/44ff735), [antigravity-ru](https://github.com/SPIDIKSY/antigravity-ru/tree/ea31985), [antigravity-features-v2](https://github.com/WiseYaroslav28/antigravity-features-v2/tree/0af86c9), and [Antigravity Chinese Localization](https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization/tree/e66b515), with local [Argos Translate](https://github.com/argosopentech/argospm-index) drafts refined manually. Upstream licenses live in `localization/upstream`.
-- **iOS 27 Liquid Glass** optical shaders, Snell refraction, OKLab glare, and Dark Mode material tokens draw upon open-source MIT / Apache-2.0 libraries listed in [NOTICE.md](NOTICE.md).
+See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). Patching `language_server.exe` modifies a signed binary and access to Google services still depends on Google account checks and network/VPN conditions.

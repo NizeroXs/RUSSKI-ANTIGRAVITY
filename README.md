@@ -1,63 +1,30 @@
 <div align="center">
 
-<h2>🍎 Используете macOS или 🐧 Linux?</h2>
-
-<p>
-  <a href="https://sourceforge.net/projects/open-antigravity-patcher/files/">
-    <img src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C_%D0%B4%D0%BB%D1%8F_macOS-SourceForge-0071E3?style=for-the-badge&logo=apple&logoColor=white" alt="Open Antigravity Patcher by AvenCores (SourceForge)" height="38">
-  </a>
-</p>
-
-<p><sub><strong>🍎 macOS (Open Antigravity Patcher by AvenCores):</strong> оригинал на GitHub сейчас недоступен (404), скачивание — на <a href="https://sourceforge.net/projects/open-antigravity-patcher/files/">SourceForge</a>.<br>Альтернативы для Mac: <a href="https://github.com/RendeRR/antigravity-patcher">RendeRR</a> · <a href="https://github.com/QNIX-Dev/eligibility-antigravity-patcher">QNIX-Dev</a> · <a href="https://github.com/pdnczone/open-antigravity-patcher">pdnczone</a> · <a href="https://github.com/cu-e/antigravity-region-fix">cu-e</a> · <a href="https://github.com/etosheartem/ag-repatch">ag-repatch</a></sub></p>
-
-<p><sub><strong>🐧 Linux (самые простые патчеры для обхода региона):</strong><br>
-• <a href="https://github.com/dalroot/antigravity-cleaner"><strong>dalroot/antigravity-cleaner</strong></a> — готовый бинарник без зависимостей или установка одной командой (<code>curl -fsSL https://raw.githubusercontent.com/dalroot/antigravity-cleaner/main/install.sh | bash</code>)<br>
-• <a href="https://github.com/QNIX-Dev/eligibility-antigravity-patcher"><strong>QNIX-Dev/eligibility-antigravity-patcher</strong></a> — простой Python-скрипт без сторонних библиотек (сам находит Antigravity в системе)<br>
-• <a href="https://github.com/RendeRR/antigravity-patcher"><strong>RendeRR/antigravity-patcher</strong></a> — один Python-скрипт (<code>python3 antigravity_patcher.py patch</code>)</sub></p>
-
-</div>
-
-<sub><em>Указанные проекты для macOS и Linux являются независимыми сторонними разработками.</em></sub>
-
-<hr>
-
-<div align="center">
-
 <h1>Russki Antigravity</h1>
 
-<p><strong>Русификатор + патчер на обход региона ассоциации Google-аккаунта</strong></p>
+<p><strong>Единый автономный автопатчер региона на Rust для Antigravity (Windows 10/11 x64)</strong></p>
 
 <p>
   <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
-    <img src="https://img.shields.io/badge/Скачать-Russki_Antigravity_v2.43.1-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
+    <img src="https://img.shields.io/badge/Скачать-Russki_Antigravity_v3.0.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
   </a>
-  <img src="https://img.shields.io/badge/Antigravity-2.43.1-1C2838?style=for-the-badge" alt="Antigravity 2.43.1">
+  <img src="https://img.shields.io/badge/Rust-376_KB_EXE_%7C_174_KB_7z-orange?style=for-the-badge&logo=rust&logoColor=white" alt="Rust EXE size">
+  <img src="https://img.shields.io/badge/Фоновая_нагрузка-0%25_CPU_%2F_0_MB_RAM-30D158?style=for-the-badge" alt="Zero background">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
-  <img src="https://img.shields.io/badge/UI-iOS_27_Liquid_Glass-28A7FF?style=for-the-badge" alt="iOS 27 Liquid Glass UI">
 </p>
 
 <p>
   <a href="README.md">Русский</a> ·
-  <a href="README.en.md">English</a> ·
-  <a href="README.be.md">Беларуская</a> ·
-  <a href="README.zh-CN.md">简体中文</a> ·
-  <a href="README.fa.md">فارسی</a> ·
-  <a href="README.ar.md">العربية</a> ·
-  <a href="README.es.md">Español</a> ·
-  <a href="README.ko.md">한국어</a> ·
-  <a href="README.my.md">မြန်မာ</a> ·
-  <a href="README.ps.md">پښتو</a>
+  <a href="README.en.md">English</a>
 </p>
 
 </div>
 
-Для **Antigravity App 2.43.1** на **Windows 10 и 11 x64** доступны два варианта установщика.
+![Интерфейс Russki Antigravity](assets/preview.png)
 
-![Окно установки Russki Antigravity](assets/preview.png)
+Один раз установил и забыл: единый локальный файл на Rust (`~376 КБ`, архив `~174 КБ`, **без папки `Data`**), без фоновых процессов, без привязки к версии Antigravity, без SHA-256 и без интернета. Официальная русская локализация Antigravity (`app.asar`) полностью сохраняется.
 
-Установщик выполнен в стиле **iOS 27 Liquid Glass** с цветной волной на чёрном фоне. Стеклянные кнопки преломляют волну и реагируют на движение курсора. Путь к Antigravity определяется **полностью автоматически**, запущенные процессы при необходимости закрываются в один клик, а для старых конфликтующих патчей встроен отдельный очиститель (**«Старые патчи»**).
-
-> **Для пользователей из неподдерживаемых стран:** обычно требуется работающий VPN. В официальном списке Antigravity отсутствуют Россия, Беларусь, материковый Китай, Иран, Сирия, Афганистан, КНДР, Мьянма и Куба. Google учитывает страну аккаунта и местоположение. Успешная работа аккаунта и ответа моделей зависит от проверки Google. [Список Google](https://antigravity.google/docs/faq).
+> **Для пользователей из неподдерживаемых стран:** обычно требуется работающий VPN. Google учитывает страну аккаунта и местоположение; успешная работа аккаунта и ответов моделей зависит от проверок Google и не гарантируется. [Справка Antigravity](https://antigravity.google/docs/faq).
 
 ## 🌐 Рекомендованный VPN для Antigravity
 
@@ -66,42 +33,54 @@ VPN для Gemini, NotebookLM и Antigravity. По заявлению рекла
 - [Открыть Telegram-бота](https://t.me/Geodema_bot?start=p_aa8d022b)
 - [Открыть сайт VPN](https://magnit.help/paa8d022b)
 
-## 📦 Что скачать
+## ✨ Что нового и как это работает
 
-Выберите один архив. Для перевода используется встроенный в Antigravity движок Node.js.
-
-| Вариант | Файл | Что меняет |
-| --- | --- | --- |
-| Русификатор и патч региона | `RUSSKI-ANTIGRAVITY-2.43.1-Windows-x64.7z` | Интерфейс и региональный компонент |
-| Только патч региона | `RUSSKI-ANTIGRAVITY-2.43.1-Windows-x64-Patch-only.7z` | Язык интерфейса сохраняется при установке и восстановлении |
+- **0% нагрузки в фоне и без лишних ярлыков:** вместо фонового демона или правки ярлыков используется точечный перехват запуска Windows **Image File Execution Options (IFEO)** (`UseFilter = 1` + `FilterFullPath` только для вашего `Antigravity.exe`). В фоне ничего не висит.
+- **Перехватывает любой способ запуска:** рабочий стол, меню «Пуск», панель задач, двойной клик по `Antigravity.exe`, терминал, ссылки `antigravity://` и перезапуск после автообновления. Дочерние процессы Electron (`--type=renderer`, `--type=gpu-process`, `--type=utility`, `ELECTRON_RUN_AS_NODE`) мгновенно пробрасываются напрямую.
+- **Все файлы рядом с Antigravity (`Antigravity Russki`):** при установке создаётся соседняя папка **`<Имя папки> Russki`** (например, `Antigravity Russki` рядом с `Antigravity`), куда кладутся `RusskiAuto.exe`, `backups\<версия>\language_server.original` и `cache\`. Даже если установщик Antigravity полностью пересоздаст папку `Antigravity`, патчер и резервные копии останутся целы.
+- **Без привязки к версии и без SHA-256:** однопроходный Rust-сканер (`memchr::memmem` по общему суффиксу `igible`, буфер 4 МБ, `FILE_FLAG_SEQUENTIAL_SCAN`) проверяет структуру PE64/ARM64 и характерные поля (`antigravity`, `language_server`, `_reason`, `_tiers`, `,proto3,oneof`) в `resources\bin\language_server.exe`. Реальный замер сканирования 244.2 МБ файла — **~66 мс** (~3.7 ГБ/с).
+- **Бесшумный автопатч при обновлениях:**
+  - Если патч уже стоит — `Antigravity.exe` запускается сразу, а `RusskiAuto.exe` незаметно выгружается.
+  - Если после обновления Antigravity патч слетел — программа сама закрывает старые процессы приложения, сохраняет проверенный оригинал в `Antigravity Russki\backups\<версия>\`, заменяет `ineligible` → `inexigible`, проверяет результат **в памяти**, атомарно подменяет файл через `ReplaceFileW` и запускает уже пропатченный Antigravity.
+- **Официальная русская локализация сохраняется:** `resources\app.asar` вообще не изменяется.
+- **Наглядное меню ошибок Liquid Glass:** если в будущей версии Antigravity изменится структура `language_server.exe`, файл окажется частично изменён или возникнет ошибка прав/доступа, откроется окно **iOS 27 Liquid Glass** с точной причиной и кнопкой **`GitHub ↗`** для проверки обновлений.
+- **Минимальный вес без потери качества:** вся логика перенесена в нативный Rust (без `sha2`/`tempfile` — используются встроенные `bcrypt.dll` и `ntdll.dll`), встроенный UI сжат через `XPRESS_HUFF` (`142 КБ → 31 КБ`), иконка извлекается напрямую из `.rsrc` без дублирования, архив сжат `7-Zip LZMA` (`64 MB` словарь, `fb=273`).
 
 ## ⚡ Установка
 
-1. Откройте [страницу последнего релиза](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest) и скачайте выбранный архив.
-2. **Полностью распакуйте 7z-архив** в отдельную папку вместе с каталогом **Data** (через WinRAR или 7-Zip, не запускайте файлы прямо из архива).
-3. Откройте распакованную папку и запустите **`Russki Antigravity.exe`**.
-   - Установщик сам найдёт Antigravity на ПК; если приложение запущено в фоне — предложит автоматически закрыть все процессы перед патчем.
-   - Если Antigravity установлен в нестандартную папку и не найден автоматически, откроется окно выбора папки.
-4. Нажмите **«Установить»** и дождитесь сообщения **«Готово»**.
-5. Запустите Antigravity.
+1. Скачайте **`RUSSKI-ANTIGRAVITY-Auto-Windows-x64.7z`** со [страницы последнего релиза](https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest).
+2. Распакуйте единственный файл **`Russki Antigravity.exe`** и запустите его.
+   - Программа сама найдёт папку установки Antigravity (при нестандартном пути можно выбрать через кнопку **«Папка»**).
+3. Нажмите **«Установить и включить автопатч»** и один раз подтвердите запрос UAC (нужен для записи фильтра IFEO в `HKLM`).
+4. Всё — запускайте Antigravity любым привычным способом. Скачанный исходный EXE после установки можно удалить.
 
-Google не относит Россию и Беларусь к поддерживаемым странам. VPN и патч не являются официальным способом доступа, а доступ к моделям зависит от проверки аккаунта и сервиса Google. [Справка Antigravity](https://antigravity.google/docs/faq).
+## ↩️ Восстановление и удаление
 
-## ↩️ Восстановление оригинала
+Запустите **`Russki Antigravity.exe`** (или `Antigravity Russki\RusskiAuto.exe`) и нажмите **«Восстановить»**. Программа:
+1. Восстановит оригинальный `language_server.exe` из резервной копии (официальная локализация в `app.asar` сохранится).
+2. Удалит правило IFEO из реестра (подтверждение UAC).
+3. Удалит папку `Antigravity Russki` (если `RusskiAuto.exe` запущен прямо из неё — удаление завершится после перезагрузки).
 
-Закройте Antigravity, снова запустите **`Russki Antigravity.exe`** из распакованной папки и нажмите **«Восстановить»**. Вариант Patch-only восстанавливает только `language_server.exe`. Для полного отката используйте комбинированную сборку и резервные копии исходных файлов (`language_server.exe` и `app.asar`), сохранённые при установке.
+## 🛠️ Сборка из исходников
 
-## 🛡️ Проверка старых патчей
+Требуются Rust (MSVC), Windows SDK (`rc.exe`) и `7-Zip`:
 
-Только в комбинированной сборке. Встроенный модуль [`installer/Conflicts.ps1`](installer/Conflicts.ps1) (кнопка **«Старые патчи»** и автоматическая проверка при старте) находит следы старых сторонних патчеров (`AG Unlocker` / `AntigravityBypassRussia` / `agy-unlock`): процесс и файлы `ag_dns.exe`, папки модов в `ProgramData` и `LocalAppData`, задания планировщика, службы, помеченные правила NRPT DNS, переменную `AG_LS_PROXY` и отмеченный блок `hosts`. Удаление происходит только по вашему явному подтверждению и с автоматическим резервным копированием; VPN-клиенты и сторонние сетевые настройки не затрагиваются.
+```powershell
+cd auto
+cargo test --locked
+cargo build --release --locked --bins
+```
 
-## ⚙️ Как это работает и совместимость
+Готовый единый бинарник появится в `auto/target/release/russki-auto.exe`. Подробнее — в [auto/README.md](auto/README.md).
 
-- **Региональный патч (2.43.1):** заменяет **26 вхождений** строки `ineligible` в локальном `language_server.exe` на строку той же длины (с проверкой версии, контрольных сумм до/после и сохранением оригинала). Часть вхождений связана с квотами и тарифами, поэтому возможные побочные эффекты полностью не изучены.
-- **Русификатор:** модифицирует `app.asar` установленной программы с помощью словаря и AST/DOM-движка перевода (включая диалоги, настройки, квоты, уведомления, панели задач/инструментов и подписи моделей). Названия моделей (`Claude`, `Opus`, `Sonnet`, `Gemini`) остаются в оригинале; уровень рассуждений переводится («Высокий», «Экстра»), для оркестратора используется **«Оркестратор»**. Данные ваших проектов и переписок не затрагиваются.
-- Тексты сторонних сайтов, установленных вами дополнений и ответы удалённых серверов/ИИ-моделей могут оставаться на английском. Успешный доступ к аккаунту и моделям зависит от проверок Google и **не гарантирован**.
+## 🍎 macOS и 🐧 Linux (сторонние проекты)
 
-## 🙏 Благодарности и лицензии
+- **macOS:** [Open Antigravity Patcher (SourceForge)](https://sourceforge.net/projects/open-antigravity-patcher/files/) · [RendeRR](https://github.com/RendeRR/antigravity-patcher) · [QNIX-Dev](https://github.com/QNIX-Dev/eligibility-antigravity-patcher)
+- **Linux:** [dalroot/antigravity-cleaner](https://github.com/dalroot/antigravity-cleaner) · [QNIX-Dev](https://github.com/QNIX-Dev/eligibility-antigravity-patcher) · [RendeRR](https://github.com/RendeRR/antigravity-patcher)
 
-- Локализация использует движок и словари проектов [antigravity-i18n](https://github.com/wadewu-ml/antigravity-i18n/tree/44ff735), [antigravity-ru](https://github.com/SPIDIKSY/antigravity-ru/tree/ea31985), [antigravity-features-v2](https://github.com/WiseYaroslav28/antigravity-features-v2/tree/0af86c9) и [Antigravity Chinese Localization](https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization/tree/e66b515) (частично с локальными черновиками [Argos Translate](https://github.com/argosopentech/argospm-index)). Лицензии хранятся в `localization/upstream`.
-- Оптические шейдеры **iOS 27 Liquid Glass**, кривые преломления Снеллиуса, OKLab-блики и Dark Mode токены вдохновлены и адаптированы по открытым MIT / Apache-2.0 проектам (см. [NOTICE.md](NOTICE.md)).
+<sub><em>Проекты для macOS и Linux являются независимыми сторонними разработками.</em></sub>
+
+## 📄 Лицензии и оговорки
+
+- Патч изменяет локальный файл `language_server.exe` (нарушает цифровую подпись Google у этого файла; часть вхождений `ineligible` встречается и в проверках квот/тарифов). Доступ к сервисам зависит от проверок Google.
+- Оптические шейдеры **iOS 27 Liquid Glass** и сторонние компоненты указаны в [NOTICE.md](NOTICE.md) и [LICENSE](LICENSE).

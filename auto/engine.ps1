@@ -1,165 +1,88 @@
-$autoRoot = Join-Path $env:LOCALAPPDATA 'Russki Antigravity\Auto'
-$launcher = Join-Path $autoRoot 'Russki Auto.exe'
-$registration = Join-Path $autoRoot 'launch.txt'
-$desktop = [Environment]::GetFolderPath('DesktopDirectory')
-$programs = [Environment]::GetFolderPath('Programs')
-$links = @{
-    desktop = Join-Path $desktop 'Antigravity.lnk'
-    programs = Join-Path $programs 'Antigravity.lnk'
-}
-
-function Get-AppVersion([string]$dir) {
+﻿function Get-AppVersion([string]$dir) {
+    if ([string]::IsNullOrWhiteSpace($dir) -or !(Test-Path -LiteralPath (Join-Path $dir 'Antigravity.exe'))) {
+        return ''
+    }
     $info = (Get-Item -LiteralPath (Join-Path $dir 'Antigravity.exe')).VersionInfo
     return '{0}.{1}.{2}' -f $info.ProductMajorPart, $info.ProductMinorPart, $info.ProductBuildPart
 }
 
-function Get-VerifiedBuild([string]$version) {
-    $catalog = Get-Content (Join-Path $PSScriptRoot 'catalog.json') -Raw | ConvertFrom-Json
-    $record = $catalog | Where-Object version -eq $version | Select-Object -First 1
-    if (!$record) {
-        throw "Для Antigravity $version нет данных во встроенном каталоге. Установка остановлена."
+function Get-SiblingPatcherDir([string]$dir) {
+    if ([string]::IsNullOrWhiteSpace($dir)) { return '' }
+    $clean = [IO.Path]::GetFullPath($dir).TrimEnd('\')
+    $parent = Split-Path -Parent $clean
+    $name = Split-Path -Leaf $clean
+    if ($parent -and $name) {
+        return (Join-Path $parent ($name + ' Russki'))
     }
-    $build = $record.windows.x64
-    if ($record.version -cne $version -or
-        $build.server_original_sha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $build.server_patched_sha256 -cnotmatch '^[a-f0-9]{64}$' -or
-        $build.server_original_sha256 -eq $build.server_patched_sha256 -or
-        [int]$record.region_replacements -notin (1..256)) {
-        throw "Получены некорректные данные для Antigravity $version."
-    }
-    return $record
+    return (Join-Path $clean 'RusskiAuto')
 }
 
-function Write-AutoFile([string]$path, [string]$text) {
-    $stage = $path + '.' + [guid]::NewGuid().ToString()
+function Get-GlassCacheDir([string]$dir) {
+    $sib = Get-SiblingPatcherDir $dir
+    if ($sib -and (Test-Path -LiteralPath $sib -PathType Container)) {
+        return (Join-Path $sib 'cache')
+    }
+    return (Join-Path $env:TEMP 'RusskiAuto-Cache')
+}
+
+function Format-WinArg([string]$arg) {
+    if ([string]::IsNullOrEmpty($arg)) { return '""' }
+    if ($arg -notmatch '[\s"]') { return $arg }
+    $escaped = ($arg -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1'
+    return '"' + $escaped + '"'
+}
+
+function Start-RusskiCli([string[]]$CliArgs) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $env:RUSSKI_SOURCE
+    $psi.Arguments = (@($CliArgs | ForEach-Object { Format-WinArg $_ }) -join ' ')
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
+    return [System.Diagnostics.Process]::Start($psi)
+}
+
+function Invoke-RusskiCli([string[]]$CliArgs) {
+    $proc = $null
     try {
-        [IO.File]::WriteAllText($stage, $text, (New-Object Text.UTF8Encoding($false)))
-        if ([IO.File]::Exists($path)) { [IO.File]::Replace($stage, $path, [NullString]::Value) }
-        else { [IO.File]::Move($stage, $path) }
-    } finally { [IO.File]::Delete($stage) }
-}
-
-function Test-ManagedLink($shortcut) {
-    return $shortcut.TargetPath -eq $launcher -and $shortcut.Arguments -eq '--launch'
-}
-
-function Remove-AutoShortcut {
-    $shell = New-Object -ComObject WScript.Shell
-    foreach ($key in $links.Keys) {
-        $path = $links[$key]
-        $backup = Join-Path $autoRoot "$key.original"
-        if (![IO.File]::Exists($backup)) { continue }
-        if ([IO.File]::Exists($path) -and (Test-ManagedLink ($shell.CreateShortcut($path)))) {
-            Replace-File $backup $path
+        $proc = Start-RusskiCli $CliArgs
+        if ($null -eq $proc) {
+            return [pscustomobject]@{ Code = -1; Out = ''; Err = 'Не удалось запустить процесс.' }
         }
-        [IO.File]::Delete($backup)
+        $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+        $err = $proc.StandardError.ReadToEnd().Trim()
+        $out = $stdoutTask.Result.Trim()
+        $proc.WaitForExit()
+        return [pscustomobject]@{ Code = $proc.ExitCode; Out = $out; Err = $err }
+    } finally {
+        if ($null -ne $proc) { $proc.Dispose() }
     }
 }
 
-function Set-AutoShortcut([string]$dir) {
-    $shell = New-Object -ComObject WScript.Shell
-    $exe = Join-Path $dir 'Antigravity.exe'
-    $source = $env:RUSSKI_SOURCE
-    if ($source -ne $launcher -and (!(Test-Path -LiteralPath $launcher) -or (Get-FileSha256 $source) -ne (Get-FileSha256 $launcher))) {
-        $tmp = Join-Path $autoRoot ([guid]::NewGuid().ToString() + '.tmp')
-        try {
-            [IO.File]::Copy($source, $tmp)
-            if ((Get-FileSha256 $tmp) -ne (Get-FileSha256 $source)) { throw 'Ошибка копирования лаунчера.' }
-            if ([IO.File]::Exists($launcher)) { [IO.File]::Replace($tmp, $launcher, [NullString]::Value) }
-            else { [IO.File]::Move($tmp,$launcher) }
-        } finally { [IO.File]::Delete($tmp) }
+if ($Action -in @('install', 'restore')) {
+    if (!(Test-AntigravityDir $AppPath)) {
+        throw 'Укажите папку Antigravity с установленным приложением.'
     }
-    $count = 0
-    foreach ($key in $links.Keys) {
-        $path = $links[$key]
-        if (![IO.File]::Exists($path)) { continue }
-        $shortcut = $shell.CreateShortcut($path)
-        if (Test-ManagedLink $shortcut) { $count++; continue }
-        if ($shortcut.TargetPath -ne $exe -or $shortcut.Arguments) { continue }
-        $backup = Join-Path $autoRoot "$key.original"
-        [IO.File]::Copy($path,$backup,$true)
-        try {
-            $shortcut.TargetPath = $launcher
-            $shortcut.Arguments = '--launch'
-            $shortcut.Description = 'Antigravity с локальной проверкой патча'
-            if (!$shortcut.IconLocation -or $shortcut.IconLocation -eq ',0') { $shortcut.IconLocation = "$exe,0" }
-            $shortcut.Save()
-            if (!(Test-ManagedLink ($shell.CreateShortcut($path)))) { throw 'Не удалось сохранить ярлык.' }
-            $count++
-        } catch {
-            Replace-File $backup $path
-            throw
-        }
+    $flag = if ($Action -eq 'restore') { '--cli-restore' } else { '--cli-install' }
+    $res = Invoke-RusskiCli @($flag, $AppPath)
+    if ($res.Code -ne 0) {
+        $msg = if (-not [string]::IsNullOrWhiteSpace($res.Out)) { $res.Out } else { $res.Err }
+        if ([string]::IsNullOrWhiteSpace($msg)) { $msg = "Ошибка выполнения (код $($res.Code))." }
+        throw $msg
     }
-    if (!$count) { throw 'Нужен обычный ярлык Antigravity на рабочем столе или в меню «Пуск».' }
-}
-
-function Invoke-AutoAction {
-    if (!(Test-AntigravityDir $AppPath)) { throw 'Укажите папку Antigravity с установленным приложением.' }
-    $dir = [IO.Path]::GetFullPath($AppPath).TrimEnd('\')
-    [IO.Directory]::CreateDirectory($autoRoot) | Out-Null
-    try {
-        $lock = [IO.File]::Open((Join-Path $autoRoot 'operation.lock'), 'OpenOrCreate','ReadWrite','None')
-    } catch [IO.IOException] {
-        throw 'Другая проверка уже выполняется. Дождитесь её завершения.'
-    }
-    try {
-        $saved = if ([IO.File]::Exists($registration)) { [IO.File]::ReadAllLines($registration)[0] }
-        if ($saved -and $saved -ne $dir) { throw 'Автопатч уже включён в другой папке. Сначала восстановите прежнюю установку.' }
-        if ($Action -eq 'sync' -and !$saved) { throw 'Автопатч отключён. Повторите установку.' }
-        $script:ExpectedVersion = Get-AppVersion $dir
-        try {
-            $record = Get-VerifiedBuild $script:ExpectedVersion
-        } catch {
-            if ($Action -ne 'restore' -or !$saved) { throw }
-            Remove-AutoShortcut
-            [IO.File]::Delete($registration)
-            return 'Автопатч отключён. Для этой версии нет проверенных данных, поэтому файлы Antigravity сохранены как есть.'
-        }
-        $script:ExpectedReplacements = [int]$record.region_replacements
-        $script:RegionBuilds = @($record.windows.x64)
-        $server = Join-Path $dir 'resources\bin\language_server.exe'
-        $hash = Get-FileSha256 $server
-        if ($hash -notin @($record.windows.x64.server_original_sha256, $record.windows.x64.server_patched_sha256)) {
-            if ($Action -eq 'restore' -and $saved) {
-                Remove-AutoShortcut
-                [IO.File]::Delete($registration)
-                return 'Автопатч отключён. Файл отличается от проверенной сборки, поэтому восстановление пропущено.'
-            }
-            throw "Файл language_server.exe отличается от проверенной сборки $script:ExpectedVersion. Дождитесь окончания обновления или восстановите приложение."
-        }
-        Select-RegionBuild $server $hash | Out-Null
-        if ($Action -eq 'restore') {
-            if ($hash -eq $script:RegionPatched) { Invoke-PatchRestore $dir $false | Out-Null }
-            Remove-AutoShortcut
-            [IO.File]::Delete($registration)
-            return 'Автопатч отключён. Исходный компонент Antigravity восстановлен.'
-        }
-        $changed = $hash -eq $script:RegionOriginal
-        try {
-            if ($changed) { Invoke-PatchInstall $dir $false $PSScriptRoot | Out-Null }
-            $script:Sha256Cache = @{}
-            if ((Get-FileSha256 $server) -ne $script:RegionPatched) { throw 'Установленный файл не прошёл проверку.' }
-            if ($Action -eq 'install') { Set-AutoShortcut $dir }
-            Write-AutoFile $registration ($dir + [Environment]::NewLine + $script:RegionPatched)
-        } catch {
-            if (!$saved -and $Action -eq 'install') { Remove-AutoShortcut }
-            if ($changed -and (Get-FileSha256 $server) -eq $script:RegionPatched) { Invoke-PatchRestore $dir $false | Out-Null }
-            throw
-        }
-        return 'Запускайте Antigravity привычным ярлыком. Проверка выполняется локально.'
-    } finally { $lock.Dispose() }
-}
-
-if ($Action -in @('install','sync','restore')) {
-    if ($Action -ne 'sync') { Invoke-AutoAction; return }
-    try { Invoke-AutoAction | Out-Null; return }
-    catch { $failure = $_.Exception.Message }
+    Write-Output $res.Out
+    return
 }
 
 $explicitPath = [bool]$AppPath
-if (!$explicitPath -and [IO.File]::Exists($registration)) {
-    $AppPath = [IO.File]::ReadAllLines($registration)[0]
+if (!$explicitPath) {
+    $cfgRes = Invoke-RusskiCli @('--cli-config-dir')
+    if ($cfgRes.Code -eq 0 -and (Test-AntigravityDir $cfgRes.Out)) {
+        $AppPath = $cfgRes.Out
+    }
 }
 $detected = if (Test-AntigravityDir $AppPath) { [pscustomobject]@{Found=$true; Path=$AppPath} } else { Find-AntigravityLocation }
 $targetDir = $detected.Path
