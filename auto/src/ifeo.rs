@@ -1,28 +1,61 @@
 use std::env;
 use std::fs;
 use std::io;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
+use std::process::Command;
+use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows_sys::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE, REG_DWORD,
-    REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyW,
-    RegDeleteValueW, RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW, RegSetValueExW,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE, REG_DWORD, REG_EXPAND_SZ,
+    REG_SZ, RegCloseKey, RegDeleteKeyW, RegDeleteValueW, RegOpenKeyExW, RegQueryInfoKeyW,
+    RegQueryValueExW,
 };
 
 use crate::{patch, win};
 
 const IFEO_BASE: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\Antigravity.exe";
+const IFEO_BASE_REG: &str = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\Antigravity.exe";
 const IFEO_FILTER_SUBKEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\Antigravity.exe\RusskiAntigravity";
 const LEGACY_REL: &str = r"Russki Antigravity\Auto";
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-pub fn installed_dir(app_dir: &Path) -> PathBuf {
-    patch::patcher_dir(app_dir)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CleanupResult {
+    pub dir_deleted: bool,
+    pub deferred_reboot: bool,
+    pub failed_locked: bool,
 }
 
-pub fn installed_exe_path(app_dir: &Path) -> PathBuf {
-    installed_dir(app_dir).join("RusskiAuto.exe")
+pub const CLEANUP_EXIT_BASE: i32 = 0x40; // 64..71 carry exact CleanupResult flags without temp files.
+
+impl CleanupResult {
+    pub fn to_exit_code(&self) -> i32 {
+        let mut bits = 0i32;
+        if self.dir_deleted {
+            bits |= 1;
+        }
+        if self.deferred_reboot {
+            bits |= 2;
+        }
+        if self.failed_locked {
+            bits |= 4;
+        }
+        CLEANUP_EXIT_BASE | bits
+    }
+
+    pub fn from_exit_code(code: i32) -> Option<Self> {
+        if !(CLEANUP_EXIT_BASE..CLEANUP_EXIT_BASE + 8).contains(&code) {
+            return None;
+        }
+        let bits = code - CLEANUP_EXIT_BASE;
+        Some(Self {
+            dir_deleted: (bits & 1) != 0,
+            deferred_reboot: (bits & 2) != 0,
+            failed_locked: (bits & 4) != 0,
+        })
+    }
 }
 
 pub fn legacy_user_dir() -> Option<PathBuf> {
@@ -36,52 +69,16 @@ pub fn legacy_program_data_dir() -> PathBuf {
         .join(LEGACY_REL)
 }
 
-pub fn read_configured_app_dir() -> Option<PathBuf> {
-    // 1. Primary: HKLM IFEO FilterFullPath (zero external config files needed)
-    if let Some(filter_exe) = reg_read_sz(HKEY_LOCAL_MACHINE, IFEO_FILTER_SUBKEY, "FilterFullPath") {
-        let p = Path::new(filter_exe.trim());
-        if let Some(parent) = p.parent() {
-            if parent.is_absolute() && parent.join("Antigravity.exe").is_file() {
-                return Some(parent.to_path_buf());
-            }
-        }
+/// Read FilterFullPath ONLY when legacy IFEO UseFilter is non-zero.
+pub fn read_legacy_configured_app_dir() -> Option<PathBuf> {
+    let use_filter = reg_read_dword(HKEY_LOCAL_MACHINE, IFEO_BASE, "UseFilter").unwrap_or(0);
+    if use_filter == 0 {
+        return None;
     }
-    // 2. Sibling folder: <parent>\<name> Russki\RusskiAuto.exe -> <parent>\<name>
-    if let Ok(exe) = env::current_exe() {
-        if let Some(folder) = exe.parent() {
-            if let (Some(parent), Some(name)) = (folder.parent(), folder.file_name()) {
-                let s = name.to_string_lossy();
-                if let Some(base) = s.strip_suffix(" Russki") {
-                    let sib = parent.join(base);
-                    if sib.join("Antigravity.exe").is_file() {
-                        return Some(sib);
-                    }
-                }
-                if s.eq_ignore_ascii_case("RusskiAuto") && parent.join("Antigravity.exe").is_file()
-                {
-                    return Some(parent.to_path_buf());
-                }
-            }
-        }
-    }
-    // 3. Legacy fallbacks
-    if let Ok(text) = fs::read_to_string(legacy_program_data_dir().join("config.txt")) {
-        if let Some(first) = text.lines().next() {
-            let p = PathBuf::from(first.trim());
-            if p.is_absolute() && p.join("Antigravity.exe").is_file() {
-                return Some(p);
-            }
-        }
-    }
-    if let Some(legacy) = legacy_user_dir() {
-        if let Ok(text) = fs::read_to_string(legacy.join("launch.txt")) {
-            if let Some(first) = text.lines().next() {
-                let p = PathBuf::from(first.trim());
-                if p.is_absolute() && p.join("Antigravity.exe").is_file() {
-                    return Some(p);
-                }
-            }
-        }
+    let filter_exe = reg_read_sz(HKEY_LOCAL_MACHINE, IFEO_FILTER_SUBKEY, "FilterFullPath")?;
+    let parent = Path::new(filter_exe.trim()).parent()?;
+    if parent.is_absolute() && parent.join("Antigravity.exe").is_file() {
+        return Some(parent.to_path_buf());
     }
     None
 }
@@ -104,7 +101,7 @@ fn reg_read_sz(root: HKEY, subkey: &str, value_name: &str) -> Option<String> {
             null_mut(),
             &mut bytes,
         );
-        if res != 0 || reg_type != REG_SZ || bytes < 2 {
+        if res != 0 || (reg_type != REG_SZ && reg_type != REG_EXPAND_SZ) || bytes < 2 {
             RegCloseKey(hkey);
             return None;
         }
@@ -124,7 +121,12 @@ fn reg_read_sz(root: HKEY, subkey: &str, value_name: &str) -> Option<String> {
         if let Some(nul) = buf.iter().position(|&c| c == 0) {
             buf.truncate(nul);
         }
-        Some(String::from_utf16_lossy(&buf))
+        let raw = String::from_utf16_lossy(&buf);
+        if reg_type == REG_EXPAND_SZ {
+            Some(win::expand_env_vars(&raw))
+        } else {
+            Some(raw)
+        }
     }
 }
 
@@ -155,78 +157,7 @@ fn reg_read_dword(root: HKEY, subkey: &str, value_name: &str) -> Option<u32> {
     }
 }
 
-fn reg_write_dword(root: HKEY, subkey: &str, value_name: &str, val: u32) -> io::Result<()> {
-    let sub_w = win::str_to_wide(subkey);
-    let val_w = win::str_to_wide(value_name);
-    unsafe {
-        let mut hkey: HKEY = null_mut();
-        let rc = RegCreateKeyExW(
-            root,
-            sub_w.as_ptr(),
-            0,
-            null(),
-            REG_OPTION_NON_VOLATILE,
-            KEY_WRITE,
-            null(),
-            &mut hkey,
-            null_mut(),
-        );
-        if rc != 0 {
-            return Err(io::Error::from_raw_os_error(rc as i32));
-        }
-        let rc2 = RegSetValueExW(
-            hkey,
-            val_w.as_ptr(),
-            0,
-            REG_DWORD,
-            (&val as *const u32) as *const u8,
-            4,
-        );
-        RegCloseKey(hkey);
-        if rc2 != 0 {
-            return Err(io::Error::from_raw_os_error(rc2 as i32));
-        }
-    }
-    Ok(())
-}
-
-fn reg_write_sz(root: HKEY, subkey: &str, value_name: &str, val: &str) -> io::Result<()> {
-    let sub_w = win::str_to_wide(subkey);
-    let val_w = win::str_to_wide(value_name);
-    let data_w = win::str_to_wide(val);
-    unsafe {
-        let mut hkey: HKEY = null_mut();
-        let rc = RegCreateKeyExW(
-            root,
-            sub_w.as_ptr(),
-            0,
-            null(),
-            REG_OPTION_NON_VOLATILE,
-            KEY_WRITE,
-            null(),
-            &mut hkey,
-            null_mut(),
-        );
-        if rc != 0 {
-            return Err(io::Error::from_raw_os_error(rc as i32));
-        }
-        let rc2 = RegSetValueExW(
-            hkey,
-            val_w.as_ptr(),
-            0,
-            REG_SZ,
-            data_w.as_ptr() as *const u8,
-            (data_w.len() * 2) as u32,
-        );
-        RegCloseKey(hkey);
-        if rc2 != 0 {
-            return Err(io::Error::from_raw_os_error(rc2 as i32));
-        }
-    }
-    Ok(())
-}
-
-fn reg_subkey_count(root: HKEY, subkey: &str) -> Option<u32> {
+fn reg_key_counts(root: HKEY, subkey: &str) -> Option<(u32, u32)> {
     let sub_w = win::str_to_wide(subkey);
     unsafe {
         let mut hkey: HKEY = null_mut();
@@ -234,6 +165,7 @@ fn reg_subkey_count(root: HKEY, subkey: &str) -> Option<u32> {
             return None;
         }
         let mut subkeys = 0u32;
+        let mut values = 0u32;
         let rc = RegQueryInfoKeyW(
             hkey,
             null_mut(),
@@ -242,14 +174,18 @@ fn reg_subkey_count(root: HKEY, subkey: &str) -> Option<u32> {
             &mut subkeys,
             null_mut(),
             null_mut(),
-            null_mut(),
+            &mut values,
             null_mut(),
             null_mut(),
             null_mut(),
             null_mut(),
         );
         RegCloseKey(hkey);
-        if rc == 0 { Some(subkeys) } else { None }
+        if rc == 0 {
+            Some((subkeys, values))
+        } else {
+            None
+        }
     }
 }
 
@@ -285,271 +221,321 @@ fn reg_delete_key(root: HKEY, subkey: &str) -> io::Result<()> {
     Ok(())
 }
 
-pub fn expected_debugger_value(app_dir: &Path) -> String {
-    let exe = win::strip_unc_prefix(
-        &fs::canonicalize(installed_exe_path(app_dir))
-            .unwrap_or_else(|_| installed_exe_path(app_dir)),
-    );
-    format!("{} --ifeo", win::quote_win_arg(&exe))
-}
-
-fn files_identical(a: &Path, b: &Path) -> bool {
-    let (Ok(ma), Ok(mb)) = (fs::metadata(a), fs::metadata(b)) else {
+/// Detect a leftover legacy `RusskiAntigravity` IFEO subkey targeting this installation (or any if `app_dir` is `None`).
+/// This module NEVER writes or re-enables IFEO keys (IFEO breaks Chromium sandbox with exitCode=57).
+pub fn is_legacy_ifeo_present(app_dir: Option<&Path>) -> bool {
+    let has_subkey = reg_key_counts(HKEY_LOCAL_MACHINE, IFEO_FILTER_SUBKEY).is_some();
+    let has_debugger = reg_read_sz(HKEY_LOCAL_MACHINE, IFEO_FILTER_SUBKEY, "Debugger")
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+    if !(has_subkey || has_debugger) {
         return false;
+    }
+    let Some(dir) = app_dir else {
+        return true;
     };
-    if ma.len() != mb.len() {
-        return false;
+    if let Some(filter_path) = reg_read_sz(HKEY_LOCAL_MACHINE, IFEO_FILTER_SUBKEY, "FilterFullPath") {
+        let trimmed = filter_path.trim();
+        if !trimmed.is_empty() {
+            let target_exe = win::strip_unc_prefix(
+                &fs::canonicalize(dir.join("Antigravity.exe"))
+                    .unwrap_or_else(|_| dir.join("Antigravity.exe")),
+            );
+            return win::eq_ordinal_icase(trimmed, &target_exe);
+        }
     }
-    match (fs::read(a), fs::read(b)) {
-        (Ok(ba), Ok(bb)) => ba == bb,
-        _ => false,
-    }
+    true
 }
 
-pub fn is_hook_active_for(app_dir: &Path) -> bool {
+/// True ONLY when legacy IFEO is actively armed (`UseFilter != 0` and non-empty `Debugger` is set).
+/// Used on `--launch` so an inert `UseFilter = 0` leftover never blocks launching Antigravity.
+pub fn is_active_legacy_ifeo(app_dir: Option<&Path>) -> bool {
     let use_filter = reg_read_dword(HKEY_LOCAL_MACHINE, IFEO_BASE, "UseFilter").unwrap_or(0);
     if use_filter == 0 {
         return false;
     }
-    let Some(filter_path) = reg_read_sz(HKEY_LOCAL_MACHINE, IFEO_FILTER_SUBKEY, "FilterFullPath")
-    else {
+    let has_debugger = reg_read_sz(HKEY_LOCAL_MACHINE, IFEO_FILTER_SUBKEY, "Debugger")
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+    if !has_debugger {
         return false;
+    }
+    let Some(dir) = app_dir else {
+        return true;
     };
-    let Some(debugger) = reg_read_sz(HKEY_LOCAL_MACHINE, IFEO_FILTER_SUBKEY, "Debugger") else {
-        return false;
-    };
-    let dest_exe = installed_exe_path(app_dir);
-    if !dest_exe.is_file() {
-        return false;
-    }
-    let canonical_exe = win::strip_unc_prefix(
-        &fs::canonicalize(app_dir.join("Antigravity.exe"))
-            .unwrap_or_else(|_| app_dir.join("Antigravity.exe")),
-    );
-    win::eq_ordinal_icase(&filter_path, &canonical_exe)
-        && win::eq_ordinal_icase(&debugger, &expected_debugger_value(app_dir))
-}
-
-fn cleanup_legacy_dirs(app_dir: &Path) {
-    let pd = legacy_program_data_dir();
-    if pd.exists() {
-        let _ = fs::remove_dir_all(&pd);
-    }
-    if let Some(parent) = pd.parent() {
-        let _ = fs::remove_dir(parent);
-    }
-    let old_inside = app_dir.join("RusskiAuto");
-    if old_inside.is_dir() {
-        let _ = fs::remove_dir_all(&old_inside);
-    }
-}
-
-pub fn register_ifeo_elevated(app_dir: &Path, source_exe: &Path) -> io::Result<()> {
-    let canonical_dir_str = win::strip_unc_prefix(
-        &fs::canonicalize(app_dir).unwrap_or_else(|_| app_dir.to_path_buf()),
-    );
-    let canonical_dir = PathBuf::from(&canonical_dir_str);
-    let target_dir = installed_dir(&canonical_dir);
-    fs::create_dir_all(&target_dir)?;
-
-    // Migrate backups from previous in-folder `<app_dir>\RusskiAuto\backups` if present.
-    let old_backups = canonical_dir.join("RusskiAuto").join("backups");
-    let new_backups = target_dir.join("backups");
-    if old_backups.is_dir() && !new_backups.exists() {
-        let _ = fs::rename(&old_backups, &new_backups);
-    }
-
-    let dest_exe = installed_exe_path(&canonical_dir);
-    let canonical_src = fs::canonicalize(source_exe).unwrap_or_else(|_| source_exe.to_path_buf());
-    let canonical_dst = fs::canonicalize(&dest_exe).unwrap_or_else(|_| dest_exe.clone());
-    if !win::eq_ordinal_icase(
-        &win::strip_unc_prefix(&canonical_src),
-        &win::strip_unc_prefix(&canonical_dst),
-    ) {
-        let id = win::next_unique_id();
-        let tmp_exe = target_dir.join(format!("RusskiAuto.{id}.tmp"));
-        fs::copy(source_exe, &tmp_exe)?;
-        if dest_exe.exists() {
-            if fs::remove_file(&dest_exe).is_err() {
-                let old_exe = target_dir.join(format!("RusskiAuto.old.{id}"));
-                fs::rename(&dest_exe, &old_exe)?;
-                win::schedule_delete_on_reboot(&old_exe);
-            }
+    if let Some(filter_path) = reg_read_sz(HKEY_LOCAL_MACHINE, IFEO_FILTER_SUBKEY, "FilterFullPath") {
+        let trimmed = filter_path.trim();
+        if !trimmed.is_empty() {
+            let target_exe = win::strip_unc_prefix(
+                &fs::canonicalize(dir.join("Antigravity.exe"))
+                    .unwrap_or_else(|_| dir.join("Antigravity.exe")),
+            );
+            return win::eq_ordinal_icase(trimmed, &target_exe);
         }
-        fs::rename(&tmp_exe, &dest_exe)?;
     }
+    true
+}
 
-    let filter_exe = win::strip_unc_prefix(&canonical_dir.join("Antigravity.exe"));
-    let debugger = format!(
-        "{} --ifeo",
-        win::quote_win_arg(&win::strip_unc_prefix(&dest_exe))
-    );
-    reg_write_dword(HKEY_LOCAL_MACHINE, IFEO_BASE, "UseFilter", 1)?;
-    reg_write_sz(HKEY_LOCAL_MACHINE, IFEO_FILTER_SUBKEY, "FilterFullPath", &filter_exe)?;
-    reg_write_sz(HKEY_LOCAL_MACHINE, IFEO_FILTER_SUBKEY, "Debugger", &debugger)?;
-    cleanup_legacy_dirs(&canonical_dir);
-    Ok(())
+fn export_ifeo_backup(app_dir: Option<&Path>) -> Result<Option<PathBuf>, String> {
+    if reg_key_counts(HKEY_LOCAL_MACHINE, IFEO_BASE).is_none() {
+        return Ok(None);
+    }
+    let bak_dir = match app_dir {
+        Some(d) => patch::patcher_dir(d).join("backups"),
+        None => env::var_os("LOCALAPPDATA")
+            .map(|l| PathBuf::from(l).join(r"Programs\Antigravity Russki\backups"))
+            .unwrap_or_else(env::temp_dir),
+    };
+    fs::create_dir_all(&bak_dir)
+        .map_err(|e| format!("Не удалось создать папку для резервной копии IFEO: {e}"))?;
+    let dst = bak_dir.join(format!("ifeo-before-recovery-{}.reg", win::next_unique_id()));
+    let system = env::var_os("SystemRoot").ok_or_else(|| "SystemRoot не задан.".to_owned())?;
+    let reg_exe = PathBuf::from(system).join(r"System32\reg.exe");
+    let output = Command::new(reg_exe)
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["export", IFEO_BASE_REG])
+        .arg(&dst)
+        .arg("/y")
+        .output()
+        .map_err(|e| format!("Не удалось запустить reg.exe export для копии IFEO: {e}"))?;
+    if !output.status.success() || !dst.is_file() {
+        return Err(format!(
+            "Не удалось сохранить резервную копию IFEO в «{}» (код {:?}). Удаление остановлено для безопасности.",
+            dst.display(),
+            output.status.code()
+        ));
+    }
+    Ok(Some(dst))
 }
 
 fn is_safe_patcher_dir_name(dir: &Path) -> bool {
     dir.file_name()
         .map(|n| {
             let s = n.to_string_lossy();
-            s.ends_with(" Russki") || s.eq_ignore_ascii_case("RusskiAuto")
+            let lower = s.to_ascii_lowercase();
+            lower.ends_with(" russki") || lower == "russkiauto"
         })
         .unwrap_or(false)
 }
 
-pub fn unregister_ifeo_elevated(app_dir: Option<&Path>, remove_backups: bool) -> io::Result<()> {
+/// Remove ONLY our legacy `RusskiAntigravity` IFEO subkey matching `app_dir` after saving a verified `.reg` backup.
+/// Preserves unrelated subkeys, values (e.g., MitigationOptions, GlobalFlag), and other Antigravity installations.
+pub fn remove_legacy_ifeo_elevated(
+    app_dir: Option<&Path>,
+    remove_backups: bool,
+) -> io::Result<CleanupResult> {
     let mut dirs_to_clean = Vec::new();
     if let Some(d) = app_dir {
-        dirs_to_clean.push(installed_dir(d));
+        dirs_to_clean.push(patch::patcher_dir(d));
         dirs_to_clean.push(d.join("RusskiAuto"));
-    }
-    if let Some(filter_exe) = reg_read_sz(HKEY_LOCAL_MACHINE, IFEO_FILTER_SUBKEY, "FilterFullPath") {
+    } else if let Some(filter_exe) = reg_read_sz(HKEY_LOCAL_MACHINE, IFEO_FILTER_SUBKEY, "FilterFullPath") {
         if let Some(parent) = Path::new(filter_exe.trim()).parent() {
-            let cand = installed_dir(parent);
+            let cand = patch::patcher_dir(parent);
             if !dirs_to_clean.contains(&cand) {
                 dirs_to_clean.push(cand);
             }
         }
     }
 
-    reg_delete_key(HKEY_LOCAL_MACHINE, IFEO_FILTER_SUBKEY)?;
-    // Only remove UseFilter and IFEO_BASE when no other subkeys remain.
-    if reg_subkey_count(HKEY_LOCAL_MACHINE, IFEO_BASE) == Some(0) {
-        let _ = reg_delete_value(HKEY_LOCAL_MACHINE, IFEO_BASE, "UseFilter");
-        let _ = reg_delete_key(HKEY_LOCAL_MACHINE, IFEO_BASE);
+    let matches_this_install = is_legacy_ifeo_present(app_dir);
+    let mut saved_reg_backup = None;
+    if matches_this_install {
+        // Backup MUST succeed before deleting anything in HKLM IFEO.
+        saved_reg_backup = export_ifeo_backup(app_dir).map_err(io::Error::other)?;
+        reg_delete_key(HKEY_LOCAL_MACHINE, IFEO_FILTER_SUBKEY)?;
     }
 
-    let pd = legacy_program_data_dir();
-    if pd.exists() {
-        let _ = fs::remove_dir_all(&pd);
+    if let Some((subkeys, values)) = reg_key_counts(HKEY_LOCAL_MACHINE, IFEO_BASE) {
+        if subkeys == 0 && matches_this_install {
+            let _ = reg_delete_value(HKEY_LOCAL_MACHINE, IFEO_BASE, "UseFilter");
+            if let Some((s2, v2)) = reg_key_counts(HKEY_LOCAL_MACHINE, IFEO_BASE) {
+                if s2 == 0 && v2 == 0 {
+                    let _ = reg_delete_key(HKEY_LOCAL_MACHINE, IFEO_BASE);
+                }
+            }
+        } else if subkeys == 0 && values == 0 {
+            let _ = reg_delete_key(HKEY_LOCAL_MACHINE, IFEO_BASE);
+        }
     }
 
-    for dir in dirs_to_clean {
-        if !dir.is_dir() || !is_safe_patcher_dir_name(&dir) {
-            continue;
+    let mut result = CleanupResult::default();
+    // Do not wipe a .reg backup we just exported in this same invocation.
+    if remove_backups && saved_reg_backup.is_none() {
+        let pd = legacy_program_data_dir();
+        if pd.exists() {
+            let _ = fs::remove_dir_all(&pd);
         }
-        if remove_backups {
-            let _ = fs::remove_dir_all(dir.join("backups"));
+        for dir in dirs_to_clean {
+            let r = cleanup_patcher_dir(&dir, true);
+            result.dir_deleted |= r.dir_deleted;
+            result.deferred_reboot |= r.deferred_reboot;
+            result.failed_locked |= r.failed_locked;
         }
-        if let Ok(entries) = fs::read_dir(dir.join("cache")) {
-            for ent in entries.flatten() {
+        let _ = reg_delete_key(HKEY_CURRENT_USER, r"Software\Russki Antigravity");
+    }
+    Ok(result)
+}
+
+fn remove_or_defer(path: &Path, res: &mut CleanupResult) -> bool {
+    if fs::remove_file(path).is_ok() {
+        return true;
+    }
+    if win::schedule_delete_on_reboot(path) {
+        res.deferred_reboot = true;
+    } else {
+        res.failed_locked = true;
+    }
+    false
+}
+
+pub fn cleanup_patcher_dir(dir: &Path, remove_backups: bool) -> CleanupResult {
+    let mut res = CleanupResult::default();
+    if !dir.is_dir() || !is_safe_patcher_dir_name(dir) {
+        return res;
+    }
+    if remove_backups {
+        let _ = fs::remove_dir_all(dir.join("backups"));
+    }
+    let cache_dir = dir.join("cache");
+    let mut cache_deferred = false;
+    if let Ok(entries) = fs::read_dir(&cache_dir) {
+        for ent in entries.flatten() {
+            let p = ent.path();
+            if p.is_file() && !remove_or_defer(&p, &mut res) {
+                cache_deferred = true;
+            }
+        }
+    }
+    if cache_dir.is_dir() && fs::remove_dir(&cache_dir).is_err() && cache_deferred {
+        let _ = win::schedule_delete_on_reboot(&cache_dir);
+    }
+    let _ = fs::remove_file(dir.join("config.txt"));
+    let _ = fs::remove_file(dir.join("launch.cfg"));
+
+    let mut child_deferred = cache_deferred;
+    if let Ok(entries) = fs::read_dir(dir) {
+        for ent in entries.flatten() {
+            let name = ent.file_name().to_string_lossy().into_owned();
+            if name.starts_with("RusskiAuto.old.")
+                || (name.starts_with("RusskiAuto.") && name.ends_with(".tmp"))
+            {
                 let p = ent.path();
-                if p.is_file() && fs::remove_file(&p).is_err() {
-                    win::schedule_delete_on_reboot(&p);
+                if !remove_or_defer(&p, &mut res) {
+                    child_deferred = true;
                 }
             }
         }
-        let _ = fs::remove_dir(dir.join("cache"));
-        let _ = fs::remove_file(dir.join("config.txt"));
-        let exe = dir.join("RusskiAuto.exe");
-        if exe.is_file() && fs::remove_file(&exe).is_err() {
-            win::schedule_delete_on_reboot(&exe);
-            win::schedule_delete_on_reboot(&dir);
+    }
+
+    let exe = dir.join("RusskiAuto.exe");
+    if exe.is_file() && fs::remove_file(&exe).is_err() {
+        if win::schedule_delete_on_reboot(&exe) {
+            let _ = win::schedule_delete_on_reboot(dir);
+            res.deferred_reboot = true;
         } else {
-            let _ = fs::remove_dir(&dir);
+            res.failed_locked = true;
         }
+        return res;
     }
-    let _ = reg_delete_key(HKEY_CURRENT_USER, r"Software\Russki Antigravity");
-    Ok(())
-}
-
-fn desktop_dir() -> Option<PathBuf> {
-    if let Some(raw) = reg_read_sz(
-        HKEY_CURRENT_USER,
-        r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
-        "Desktop",
-    ) {
-        let expanded = if let Some(rest) = raw.strip_prefix("%USERPROFILE%") {
-            env::var_os("USERPROFILE").map(|u| format!("{}{}", u.to_string_lossy(), rest))
+    if fs::remove_dir(dir).is_ok() {
+        res.dir_deleted = true;
+    } else if dir.exists() && remove_backups {
+        let is_empty = fs::read_dir(dir)
+            .map(|mut it| it.next().is_none())
+            .unwrap_or(false);
+        if is_empty || child_deferred {
+            if win::schedule_delete_on_reboot(dir) {
+                res.deferred_reboot = true;
+            } else {
+                res.failed_locked = true;
+            }
         } else {
-            Some(raw)
-        };
-        if let Some(p) = expanded {
-            let path = PathBuf::from(p);
-            if path.is_dir() {
-                return Some(path);
-            }
+            res.failed_locked = true;
         }
     }
-    env::var_os("USERPROFILE").map(|u| PathBuf::from(u).join("Desktop"))
+    res
 }
 
-/// Restore any `.lnk` shortcuts rewritten by the earlier prototype.
-pub fn cleanup_legacy_shortcuts() {
-    let Some(legacy) = legacy_user_dir() else {
-        return;
-    };
-    let desktop = desktop_dir().map(|d| d.join("Antigravity.lnk"));
-    let programs = env::var_os("APPDATA").map(|a| {
-        PathBuf::from(a).join(r"Microsoft\Windows\Start Menu\Programs\Antigravity.lnk")
-    });
-    for (orig_name, link_opt) in [("desktop.original", desktop), ("programs.original", programs)] {
-        let orig = legacy.join(orig_name);
-        if orig.is_file() {
-            if let Some(link) = link_opt {
-                let _ = fs::copy(&orig, &link);
+/// Remove leftover legacy IFEO hook if present (never installs IFEO).
+/// Keeps backups intact when `remove_backups` is false.
+/// Uses the child exit code bitmask (`0x40..0x47`) to return exact `CleanupResult` without temp files.
+pub fn remove_legacy_ifeo(app_dir: &Path, remove_backups: bool) -> Result<CleanupResult, String> {
+    if !is_legacy_ifeo_present(Some(app_dir)) {
+        if remove_backups {
+            let mut res = CleanupResult::default();
+            let pd = legacy_program_data_dir();
+            if pd.exists() {
+                let _ = fs::remove_dir_all(&pd);
             }
-            let _ = fs::remove_file(&orig);
+            for dir in [patch::patcher_dir(app_dir), app_dir.join("RusskiAuto")] {
+                let r = cleanup_patcher_dir(&dir, true);
+                res.dir_deleted |= r.dir_deleted;
+                res.deferred_reboot |= r.deferred_reboot;
+                res.failed_locked |= r.failed_locked;
+            }
+            let _ = reg_delete_key(HKEY_CURRENT_USER, r"Software\Russki Antigravity");
+            return Ok(res);
         }
-    }
-    let _ = fs::remove_file(legacy.join("launch.txt"));
-    let _ = fs::remove_file(legacy.join("operation.lock"));
-    let _ = fs::remove_dir(&legacy);
-    if let Some(parent) = legacy.parent() {
-        let _ = fs::remove_dir(parent);
-    }
-}
-
-pub fn install_hook(app_dir: &Path, source_exe: &Path) -> Result<(), String> {
-    cleanup_legacy_shortcuts();
-    // Skip elevation only when hook is active AND installed binary matches current EXE bytes.
-    if is_hook_active_for(app_dir) && files_identical(source_exe, &installed_exe_path(app_dir)) {
-        return Ok(());
+        return Ok(CleanupResult::default());
     }
     if win::is_elevated() {
-        register_ifeo_elevated(app_dir, source_exe)
-            .map_err(|e| format!("Не удалось подключить перехват запуска: {e}"))?;
-        return Ok(());
-    }
-    let dir_s = win::strip_unc_prefix(app_dir);
-    let src_s = win::strip_unc_prefix(source_exe);
-    let code = win::run_elevated_self(&["--register-ifeo", &dir_s, &src_s])
-        .map_err(|e| e.to_string())?;
-    if code != 0 {
-        return Err(format!(
-            "Не удалось зарегистрировать перехват запуска Antigravity (код {code})."
-        ));
-    }
-    if !is_hook_active_for(app_dir) {
-        return Err("Перехват запуска не подтверждён в реестре Windows.".to_owned());
-    }
-    Ok(())
-}
-
-pub fn remove_hook(app_dir: &Path, remove_backups: bool) -> Result<(), String> {
-    cleanup_legacy_shortcuts();
-    let has_anything = reg_read_sz(HKEY_LOCAL_MACHINE, IFEO_FILTER_SUBKEY, "Debugger").is_some()
-        || reg_read_dword(HKEY_LOCAL_MACHINE, IFEO_BASE, "UseFilter").is_some()
-        || installed_dir(app_dir).exists()
-        || app_dir.join("RusskiAuto").exists()
-        || legacy_program_data_dir().exists();
-    if !has_anything {
-        return Ok(());
-    }
-    if win::is_elevated() {
-        unregister_ifeo_elevated(Some(app_dir), remove_backups)
-            .map_err(|e| format!("Не удалось удалить перехват запуска: {e}"))?;
-        return Ok(());
+        return remove_legacy_ifeo_elevated(Some(app_dir), remove_backups)
+            .map_err(|e| format!("Не удалось удалить старый перехват IFEO: {e}"));
     }
     let dir_s = win::strip_unc_prefix(app_dir);
     let keep_flag = if remove_backups { "clean" } else { "keep-backups" };
     let code = win::run_elevated_self(&["--unregister-ifeo", &dir_s, keep_flag])
         .map_err(|e| e.to_string())?;
-    if code != 0 {
-        return Err(format!("Не удалось удалить перехват запуска (код {code})."));
+    if code != 0 && CleanupResult::from_exit_code(code).is_none() {
+        return Err(format!("Не удалось удалить старый перехват IFEO (код {code})."));
     }
-    Ok(())
+    if is_legacy_ifeo_present(Some(app_dir)) {
+        return Err("Старый перехват IFEO всё ещё присутствует в реестре Windows.".to_owned());
+    }
+    if remove_backups {
+        let _ = reg_delete_key(HKEY_CURRENT_USER, r"Software\Russki Antigravity");
+    }
+    Ok(CleanupResult::from_exit_code(code).unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_patcher_dir_name_rejects_app_dir() {
+        assert!(!is_safe_patcher_dir_name(Path::new(r"C:\Apps\Antigravity")));
+        assert!(is_safe_patcher_dir_name(Path::new(r"C:\Apps\Antigravity Russki")));
+        assert!(is_safe_patcher_dir_name(Path::new(r"C:\Apps\Antigravity russki")));
+        assert!(is_safe_patcher_dir_name(Path::new(r"C:\Apps\Antigravity\RusskiAuto")));
+    }
+
+    #[test]
+    fn cleanup_exit_code_roundtrip() {
+        let r = CleanupResult {
+            dir_deleted: true,
+            deferred_reboot: false,
+            failed_locked: true,
+        };
+        let code = r.to_exit_code();
+        assert_eq!(CleanupResult::from_exit_code(code), Some(r));
+        assert_eq!(CleanupResult::from_exit_code(0), None);
+        assert_eq!(CleanupResult::from_exit_code(1), None);
+    }
+
+    #[test]
+    fn cleanup_patcher_dir_removes_leftover_tmp_and_reports_deleted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Antigravity Russki");
+        fs::create_dir_all(dir.join("cache")).unwrap();
+        fs::create_dir_all(dir.join("backups")).unwrap();
+        fs::write(dir.join("RusskiAuto.old.123"), b"old").unwrap();
+        fs::write(dir.join("RusskiAuto.456.tmp"), b"tmp").unwrap();
+        fs::write(dir.join("launch.cfg"), b"C:\\Apps\\Antigravity").unwrap();
+        let res = cleanup_patcher_dir(&dir, true);
+        assert!(res.dir_deleted);
+        assert!(!res.deferred_reboot);
+        assert!(!res.failed_locked);
+        assert!(!dir.exists());
+    }
 }

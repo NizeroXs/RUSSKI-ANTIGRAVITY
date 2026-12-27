@@ -6,9 +6,9 @@
 
 <p>
   <a href="https://github.com/NizeroXs/RUSSKI-ANTIGRAVITY/releases/latest">
-    <img src="https://img.shields.io/badge/Скачать-Russki_Antigravity_v3.0.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
+    <img src="https://img.shields.io/badge/Скачать-Russki_Antigravity_v3.1.0-0A84FF?style=for-the-badge&logo=github&logoColor=white" alt="Download Russki Antigravity">
   </a>
-  <img src="https://img.shields.io/badge/Rust-376_KB_EXE_%7C_174_KB_7z-orange?style=for-the-badge&logo=rust&logoColor=white" alt="Rust EXE size">
+  <img src="https://img.shields.io/badge/Rust-499_KB_EXE_%7C_230_KB_7z-orange?style=for-the-badge&logo=rust&logoColor=white" alt="Rust EXE size">
   <img src="https://img.shields.io/badge/Фоновая_нагрузка-0%25_CPU_%2F_0_MB_RAM-30D158?style=for-the-badge" alt="Zero background">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11 x64">
 </p>
@@ -22,7 +22,7 @@
 
 ![Интерфейс Russki Antigravity](assets/preview.png)
 
-Один раз установил и забыл: единый локальный файл на Rust (`~376 КБ`, архив `~174 КБ`, **без папки `Data`**), без фоновых процессов, без привязки к версии Antigravity, без SHA-256 и без интернета. Официальная русская локализация Antigravity (`app.asar`) полностью сохраняется.
+Один раз установил и забыл: единый локальный файл на Rust (`~499 КБ`, архив `~230 КБ`, **без папки `Data`**), без фоновых процессов, без привязки к версии Antigravity, без SHA-256 и без интернета. Официальная русская локализация Antigravity (`app.asar`) полностью сохраняется.
 
 > **Для пользователей из неподдерживаемых стран:** обычно требуется работающий VPN. Google учитывает страну аккаунта и местоположение; успешная работа аккаунта и ответов моделей зависит от проверок Google и не гарантируется. [Справка Antigravity](https://antigravity.google/docs/faq).
 
@@ -35,8 +35,8 @@ VPN для Gemini, NotebookLM и Antigravity. По заявлению рекла
 
 ## ✨ Что нового и как это работает
 
-- **0% нагрузки в фоне и без лишних ярлыков:** вместо фонового демона или правки ярлыков используется точечный перехват запуска Windows **Image File Execution Options (IFEO)** (`UseFilter = 1` + `FilterFullPath` только для вашего `Antigravity.exe`). В фоне ничего не висит.
-- **Перехватывает любой способ запуска:** рабочий стол, меню «Пуск», панель задач, двойной клик по `Antigravity.exe`, терминал, ссылки `antigravity://` и перезапуск после автообновления. Дочерние процессы Electron (`--type=renderer`, `--type=gpu-process`, `--type=utility`, `ELECTRON_RUN_AS_NODE`) мгновенно пробрасываются напрямую.
+- **Безопасный запуск без IFEO и без фоновой нагрузки:** в v3.0.0 системный перехват `HKLM\...\Image File Execution Options\Antigravity.exe` ломал песочницу Chromium (`exitCode=57`, `SBOX_ERROR_CANNOT_WRITE_VARIABLE_VALUE`). Теперь IFEO **полностью удалён из установки** — при установке **подменяются существующие ярлыки Antigravity (или добавляется новый `Russki Antigravity` с фирменной иконкой) в меню «Пуск» и на рабочем столе** (включая OneDrive-рабочий стол и подпапки меню «Пуск»). Протокол `antigravity://`, панель задач и сам `Antigravity.exe` не трогаются. В фоне ничего не висит.
+- **Честные границы:** прямой запуск «сырого» `Antigravity.exe`, закреплённый ярлык панели задач, `antigravity://` и перезапуск после автообновления обходят обёртку безопасно (без поломок песочницы Chromium); автопатч срабатывает при запуске через ярлыки меню «Пуск» или рабочего стола.
 - **Все файлы рядом с Antigravity (`Antigravity Russki`):** при установке создаётся соседняя папка **`<Имя папки> Russki`** (например, `Antigravity Russki` рядом с `Antigravity`), куда кладутся `RusskiAuto.exe`, `backups\<версия>\language_server.original` и `cache\`. Даже если установщик Antigravity полностью пересоздаст папку `Antigravity`, патчер и резервные копии останутся целы.
 - **Без привязки к версии и без SHA-256:** однопроходный Rust-сканер (`memchr::memmem` по общему суффиксу `igible`, буфер 4 МБ, `FILE_FLAG_SEQUENTIAL_SCAN`) проверяет структуру PE64/ARM64 и характерные поля (`antigravity`, `language_server`, `_reason`, `_tiers`, `,proto3,oneof`) в `resources\bin\language_server.exe`. Реальный замер сканирования 244.2 МБ файла — **~66 мс** (~3.7 ГБ/с).
 - **Бесшумный автопатч при обновлениях:**
@@ -52,15 +52,14 @@ VPN для Gemini, NotebookLM и Antigravity. По заявлению рекла
 2. Распакуйте единственный файл **`Russki Antigravity.exe`** и запустите его.
    - Программа сама найдёт Antigravity. Если поиск не удался, укажите папку в появившемся окне.
    - Кнопка **«Старые патчи»** ищет компоненты прежних патчеров, включая их DNS-правила, задания, службы, прокси и помеченный блок hosts. Отметьте нужные элементы и подтвердите удаление. Резервные копии хранятся в %LOCALAPPDATA%\Antigravity-RU-Patcher\conflicts-backup.
-3. Нажмите **«Установить и включить автопатч»** и один раз подтвердите запрос UAC (нужен для записи фильтра IFEO в `HKLM`).
-4. Всё — запускайте Antigravity любым привычным способом. Скачанный исходный EXE после установки можно удалить.
+3. Нажмите **«Установить автозапуск»** (права администратора для обычной установки не требуются; UAC запрашивается только если нужно удалить старый перехват IFEO от v3.0.0).
+4. Всё — запускайте Antigravity через ярлык **`Russki Antigravity`** на рабочем столе (с фирменной иконкой) или обновлённый ярлык в меню «Пуск» / на рабочем столе. Если ранее стояла версия v3.0.0 со старым перехватом IFEO, нажмите **«Исправить запуск»** — перехват удалится с сохранением `.reg`-копии, патча, русского языка и чатов.
 
 ## ↩️ Восстановление и удаление
 
-Запустите **`Russki Antigravity.exe`** (или `Antigravity Russki\RusskiAuto.exe`) и нажмите **«Восстановить»**. Программа:
-1. Восстановит оригинальный `language_server.exe` из резервной копии (официальная локализация в `app.asar` сохранится).
-2. Удалит правило IFEO из реестра (подтверждение UAC).
-3. Удалит папку `Antigravity Russki` (если `RusskiAuto.exe` запущен прямо из неё — удаление завершится после перезагрузки).
+Запустите **`Russki Antigravity.exe`** (или `Antigravity Russki\RusskiAuto.exe`) и нажмите **«Восстановить»**, затем выберите режим:
+- **«Только запуск»** — удаляет старый перехват IFEO (с копией `.reg`) и возвращает оригинальные ярлыки и `antigravity://`, сохраняя патч, `app.asar`, резервные копии и чаты.
+- **«Файлы + запуск»** — дополнительно восстанавливает оригинальный `language_server.exe` из резервной копии (официальная локализация в `app.asar` и пользовательские данные не изменяются) и очищает папку `Antigravity Russki`.
 
 ## 🛠️ Сборка из исходников
 

@@ -16,18 +16,15 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::Storage::FileSystem::{
     GetDiskFreeSpaceExW, MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW,
 };
-use windows_sys::Win32::System::Diagnostics::Debug::{
-    DebugActiveProcessStop, DebugSetProcessKillOnExit,
-};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
-use windows_sys::Win32::System::Environment::GetCommandLineW;
+use windows_sys::Win32::System::Environment::{ExpandEnvironmentStringsW, GetCommandLineW};
 use windows_sys::Win32::System::Threading::{
-    CreateMutexW, CreateProcessW, DEBUG_ONLY_THIS_PROCESS, GetCurrentProcessId, GetExitCodeProcess,
-    GetStartupInfoW, INFINITE, OpenProcess, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, ReleaseMutex,
-    STARTF_USESTDHANDLES, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+    CreateMutexW, CreateProcessW, GetCurrentProcessId, GetExitCodeProcess, GetStartupInfoW,
+    INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    PROCESS_TERMINATE, QueryFullProcessImageNameW, ReleaseMutex, STARTUPINFOW, TerminateProcess,
+    WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Shell::{
     CommandLineToArgvW, IsUserAnAdmin, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
@@ -89,6 +86,16 @@ unsafe extern "system" {
     ) -> i32;
 }
 
+#[link(name = "shell32")]
+unsafe extern "system" {
+    fn SHChangeNotify(
+        w_event_id: i32,
+        u_flags: u32,
+        dw_item1: *const core::ffi::c_void,
+        dw_item2: *const core::ffi::c_void,
+    );
+}
+
 #[link(name = "bcrypt")]
 unsafe extern "system" {
     fn BCryptOpenAlgorithmProvider(
@@ -107,6 +114,28 @@ unsafe extern "system" {
         pb_output: *mut u8,
         cb_output: u32,
     ) -> i32;
+    fn BCryptCreateHash(
+        h_algorithm: *mut core::ffi::c_void,
+        ph_hash: *mut *mut core::ffi::c_void,
+        pb_hash_object: *mut u8,
+        cb_hash_object: u32,
+        pb_secret: *const u8,
+        cb_secret: u32,
+        dw_flags: u32,
+    ) -> i32;
+    fn BCryptHashData(
+        h_hash: *mut core::ffi::c_void,
+        pb_input: *const u8,
+        cb_input: u32,
+        dw_flags: u32,
+    ) -> i32;
+    fn BCryptFinishHash(
+        h_hash: *mut core::ffi::c_void,
+        pb_output: *mut u8,
+        cb_output: u32,
+        dw_flags: u32,
+    ) -> i32;
+    fn BCryptDestroyHash(h_hash: *mut core::ffi::c_void) -> i32;
 }
 
 #[repr(C)]
@@ -172,7 +201,49 @@ pub fn sha256_hex(data: &[u8]) -> Option<String> {
     Some(out)
 }
 
-/// NTFS-faithful case-insensitive comparison supporting Cyrillic and full Unicode.
+/// Streaming SHA-256 hex digest over a file using Windows CNG (4 MB buffer, zero full-file RAM spike).
+pub fn sha256_file_stream(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut file = fs::File::open(path).ok()?;
+    let alg_name = str_to_wide("SHA256");
+    let mut alg: *mut core::ffi::c_void = null_mut();
+    let mut hash: *mut core::ffi::c_void = null_mut();
+    let mut digest = [0u8; 32];
+    unsafe {
+        if BCryptOpenAlgorithmProvider(&mut alg, alg_name.as_ptr(), null(), 0) != 0 || alg.is_null()
+        {
+            return None;
+        }
+        if BCryptCreateHash(alg, &mut hash, null_mut(), 0, null(), 0, 0) != 0 || hash.is_null() {
+            BCryptCloseAlgorithmProvider(alg, 0);
+            return None;
+        }
+        let mut buf = vec![0u8; 4 * 1024 * 1024];
+        let ok = loop {
+            match file.read(&mut buf) {
+                Ok(0) => break true,
+                Ok(n) => {
+                    if BCryptHashData(hash, buf.as_ptr(), n as u32, 0) != 0 {
+                        break false;
+                    }
+                }
+                Err(_) => break false,
+            }
+        };
+        let fin_ok = ok && BCryptFinishHash(hash, digest.as_mut_ptr(), digest.len() as u32, 0) == 0;
+        BCryptDestroyHash(hash);
+        BCryptCloseAlgorithmProvider(alg, 0);
+        if !fin_ok {
+            return None;
+        }
+    }
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    Some(out)
+}
 pub fn eq_ordinal_icase(a: &str, b: &str) -> bool {
     let aw: Vec<u16> = a.encode_utf16().collect();
     let bw: Vec<u16> = b.encode_utf16().collect();
@@ -203,11 +274,12 @@ pub fn strip_unc_prefix(path: &Path) -> String {
     } else {
         s.into_owned()
     };
-    let bytes = clean.as_bytes();
-    if bytes.len() == 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\' {
-        return clean;
+    let trimmed = clean.trim_end_matches('\\');
+    let bytes = trimmed.as_bytes();
+    if bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return format!("{trimmed}\\");
     }
-    clean.trim_end_matches('\\').to_owned()
+    trimmed.to_owned()
 }
 
 /// Quote one argument following MSVC / `CommandLineToArgvW` backslash rules.
@@ -257,7 +329,7 @@ pub fn raw_command_line_wide() -> Vec<u16> {
 }
 
 /// Advance past one Windows CRT command-line token respecting backslash-quote rules.
-fn scan_win_token(slice: &[u16], mut i: usize) -> (usize, usize, String) {
+pub(crate) fn scan_win_token(slice: &[u16], mut i: usize) -> (usize, usize, String) {
     let n = slice.len();
     while i < n && (slice[i] == b' ' as u16 || slice[i] == b'\t' as u16) {
         i += 1;
@@ -388,66 +460,74 @@ pub fn is_electron_child(forwarded_cmdline: &[u16]) -> bool {
     false
 }
 
-/// Spawn `target_exe` bypassing IFEO Debugger via `DEBUG_ONLY_THIS_PROCESS` + verified detach.
-pub fn spawn_bypassing_ifeo(target_exe: &Path, forwarded_cmdline: &[u16]) -> io::Result<()> {
-    let app_w = to_wide(target_exe.as_os_str());
-    let has_non_ws = forwarded_cmdline
-        .iter()
-        .take_while(|&&c| c != 0)
-        .any(|&c| c != b' ' as u16 && c != b'\t' as u16);
-    let mut cmd_w = if has_non_ws {
-        let mut v = forwarded_cmdline.to_vec();
-        if v.last() != Some(&0) {
-            v.push(0);
+pub fn expand_env_vars(raw: &str) -> String {
+    let input = str_to_wide(raw);
+    unsafe {
+        let needed = ExpandEnvironmentStringsW(input.as_ptr(), null_mut(), 0);
+        if needed == 0 {
+            return raw.to_owned();
         }
-        v
-    } else {
-        let quoted = format!("\"{}\"", target_exe.display());
-        str_to_wide(&quoted)
+        let mut buf = vec![0u16; needed as usize];
+        let written = ExpandEnvironmentStringsW(input.as_ptr(), buf.as_mut_ptr(), needed);
+        if written == 0 {
+            return raw.to_owned();
+        }
+        let len = (written as usize).saturating_sub(1).min(buf.len());
+        String::from_utf16_lossy(&buf[..len])
+    }
+}
+
+/// Launch `target_exe` directly via Win32 `CreateProcessW` (`dwCreationFlags = 0`).
+/// Never attaches a debugger, never interferes with Chromium's sandbox broker.
+pub fn spawn_direct(
+    target_exe: &Path,
+    forwarded_args: &[u16],
+    work_dir: Option<&Path>,
+) -> io::Result<()> {
+    let exe_clean = strip_unc_prefix(target_exe);
+    let app_w = str_to_wide(&exe_clean);
+    let quoted_exe = quote_win_arg(&exe_clean);
+    let tail_slice = match forwarded_args.iter().position(|&c| c == 0) {
+        Some(pos) => &forwarded_args[..pos],
+        None => forwarded_args,
     };
+    let tail_trim_start = tail_slice
+        .iter()
+        .position(|&c| c != b' ' as u16 && c != b'\t' as u16)
+        .unwrap_or(tail_slice.len());
+    let mut cmd_w: Vec<u16> = quoted_exe.encode_utf16().collect();
+    if tail_trim_start < tail_slice.len() {
+        cmd_w.push(b' ' as u16);
+        cmd_w.extend_from_slice(&tail_slice[tail_trim_start..]);
+    }
+    cmd_w.push(0);
+
+    let cwd_w = work_dir.map(|d| str_to_wide(&strip_unc_prefix(d)));
+    let cwd_ptr = cwd_w.as_ref().map(|v| v.as_ptr()).unwrap_or(null());
 
     unsafe {
         let mut si: STARTUPINFOW = std::mem::zeroed();
         si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
         GetStartupInfoW(&mut si);
-        let inherit = if (si.dwFlags & STARTF_USESTDHANDLES) != 0 {
-            1
-        } else {
-            0
-        };
-        let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
+        let mut pi: windows_sys::Win32::System::Threading::PROCESS_INFORMATION = std::mem::zeroed();
+        // Do not inherit redirected pipes so callers launching `--launch` exit immediately.
         let ok = CreateProcessW(
             app_w.as_ptr(),
             cmd_w.as_mut_ptr(),
             null(),
             null(),
-            inherit,
-            DEBUG_ONLY_THIS_PROCESS,
+            0,
+            0,
             null(),
-            null(),
+            cwd_ptr,
             &si,
             &mut pi,
         );
         if ok == 0 {
             return Err(io::Error::last_os_error());
         }
-        let kill_ok = DebugSetProcessKillOnExit(0);
-        let detach_ok = DebugActiveProcessStop(pi.dwProcessId);
-        let detach_err = if detach_ok == 0 {
-            Some(io::Error::last_os_error())
-        } else {
-            None
-        };
-        if kill_ok == 0 && detach_err.is_some() {
-            let _ = TerminateProcess(pi.hProcess, 1);
-        }
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
-        if let Some(err) = detach_err {
-            return Err(io::Error::other(format!(
-                "Не удалось отсоединить отладчик от Antigravity.exe: {err}"
-            )));
-        }
     }
     Ok(())
 }
@@ -477,16 +557,23 @@ pub fn read_product_version(exe: &Path) -> io::Result<String> {
         let major = (info.dw_product_version_ms >> 16) & 0xffff;
         let minor = info.dw_product_version_ms & 0xffff;
         let build = (info.dw_product_version_ls >> 16) & 0xffff;
-        Ok(format!("{major}.{minor}.{build}"))
+        let rev = info.dw_product_version_ls & 0xffff;
+        if rev != 0 {
+            Ok(format!("{major}.{minor}.{build}.{rev}"))
+        } else {
+            Ok(format!("{major}.{minor}.{build}"))
+        }
     }
 }
 
 pub fn check_free_space(dir: &Path, required_bytes: u64) -> Result<(), String> {
-    let probe = if dir.exists() {
-        dir
-    } else {
-        dir.parent().unwrap_or(dir)
-    };
+    let mut probe = dir;
+    while !probe.exists() {
+        match probe.parent() {
+            Some(parent) if parent != probe => probe = parent,
+            _ => break,
+        }
+    }
     let w = to_wide(probe.as_os_str());
     let mut avail = 0u64;
     let mut total = 0u64;
@@ -581,15 +668,38 @@ fn process_image_path(pid: u32) -> Option<PathBuf> {
     }
 }
 
-fn find_pids_in_dir(app_dir: &Path) -> Vec<u32> {
-    let self_pid = unsafe { GetCurrentProcessId() };
-    let norm_dir = fs::canonicalize(app_dir).unwrap_or_else(|_| app_dir.to_path_buf());
-    let dir_prefix = strip_unc_prefix(&norm_dir);
-    let prefix_with_sep = if dir_prefix.ends_with('\\') {
-        dir_prefix
+fn dir_prefix_with_sep(dir: &Path) -> String {
+    let s = strip_unc_prefix(dir);
+    if s.ends_with('\\') {
+        s
     } else {
-        format!("{dir_prefix}\\")
-    };
+        format!("{s}\\")
+    }
+}
+
+fn path_has_dir_prefix(img: &Path, prefix_with_sep: &str) -> bool {
+    let norm_img = strip_unc_prefix(img);
+    let img_chars: Vec<u16> = norm_img.encode_utf16().collect();
+    let pfx_chars: Vec<u16> = prefix_with_sep.encode_utf16().collect();
+    if img_chars.len() <= pfx_chars.len() {
+        return false;
+    }
+    unsafe {
+        CompareStringOrdinal(
+            img_chars.as_ptr(),
+            pfx_chars.len() as i32,
+            pfx_chars.as_ptr(),
+            pfx_chars.len() as i32,
+            1,
+        ) == 2
+    }
+}
+
+pub fn find_pids_in_dir(app_dir: &Path) -> Vec<u32> {
+    let self_pid = unsafe { GetCurrentProcessId() };
+    let raw_prefix = dir_prefix_with_sep(app_dir);
+    let canon_dir = fs::canonicalize(app_dir).unwrap_or_else(|_| app_dir.to_path_buf());
+    let canon_prefix = dir_prefix_with_sep(&canon_dir);
     let mut result = Vec::new();
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -602,18 +712,13 @@ fn find_pids_in_dir(app_dir: &Path) -> Vec<u32> {
             loop {
                 if entry.th32ProcessID != 0 && entry.th32ProcessID != self_pid {
                     if let Some(img) = process_image_path(entry.th32ProcessID) {
-                        let norm_img = strip_unc_prefix(&img);
-                        let img_chars: Vec<u16> = norm_img.encode_utf16().collect();
-                        let pfx_chars: Vec<u16> = prefix_with_sep.encode_utf16().collect();
-                        if img_chars.len() > pfx_chars.len()
-                            && CompareStringOrdinal(
-                                img_chars.as_ptr(),
-                                pfx_chars.len() as i32,
-                                pfx_chars.as_ptr(),
-                                pfx_chars.len() as i32,
-                                1,
-                            ) == 2
-                        {
+                        let matched = path_has_dir_prefix(&img, &raw_prefix)
+                            || path_has_dir_prefix(&img, &canon_prefix)
+                            || fs::canonicalize(&img)
+                                .ok()
+                                .map(|c| path_has_dir_prefix(&c, &canon_prefix))
+                                .unwrap_or(false);
+                        if matched {
                             let fname = img
                                 .file_name()
                                 .map(|n| n.to_string_lossy().into_owned())
@@ -634,6 +739,10 @@ fn find_pids_in_dir(app_dir: &Path) -> Vec<u32> {
         CloseHandle(snap);
     }
     result
+}
+
+pub fn is_running_in_dir(app_dir: &Path) -> bool {
+    !find_pids_in_dir(app_dir).is_empty()
 }
 
 struct EnumCtx {
@@ -761,7 +870,7 @@ pub fn run_elevated_self(args: &[&str]) -> io::Result<i32> {
             let err = io::Error::last_os_error();
             if err.raw_os_error() == Some(ERROR_CANCELLED as i32) {
                 return Err(io::Error::other(
-                    "Операция отменена: для подключения перехвата запуска требуются права администратора (UAC).",
+                    "Операция отменена: для удаления старого перехвата IFEO требуются права администратора (UAC).",
                 ));
             }
             if err.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) {
@@ -783,10 +892,39 @@ pub fn run_elevated_self(args: &[&str]) -> io::Result<i32> {
     }
 }
 
-pub fn schedule_delete_on_reboot(path: &Path) {
+pub fn schedule_delete_on_reboot(path: &Path) -> bool {
     let w = to_wide(path.as_os_str());
+    unsafe { MoveFileExW(w.as_ptr(), null(), MOVEFILE_DELAY_UNTIL_REBOOT) != 0 }
+}
+
+/// Notify Explorer of a shortcut create/update/delete event (`SHCNF_PATHW`).
+pub fn notify_shell_create(path: &Path) {
+    const SHCNE_CREATE: i32 = 0x0000_0002;
+    const SHCNF_PATHW: u32 = 0x0005;
+    let w = str_to_wide(&strip_unc_prefix(path));
+    unsafe { SHChangeNotify(SHCNE_CREATE, SHCNF_PATHW, w.as_ptr() as *const _, null()); }
+}
+
+pub fn notify_shell_delete(path: &Path) {
+    const SHCNE_DELETE: i32 = 0x0000_0004;
+    const SHCNF_PATHW: u32 = 0x0005;
+    let w = str_to_wide(&strip_unc_prefix(path));
+    unsafe { SHChangeNotify(SHCNE_DELETE, SHCNF_PATHW, w.as_ptr() as *const _, null()); }
+}
+
+pub fn notify_shell_item(path: &Path) {
+    const SHCNE_UPDATEITEM: i32 = 0x0000_2000;
+    const SHCNF_PATHW: u32 = 0x0005;
+    let w = str_to_wide(&strip_unc_prefix(path));
+    unsafe { SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, w.as_ptr() as *const _, null()); }
+}
+
+/// Notify Explorer to invalidate icon/association caches (`SHCNE_ASSOCCHANGED | SHCNF_IDLIST`).
+pub fn notify_shell_assoc_changed() {
+    const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
+    const SHCNF_IDLIST: u32 = 0x0000;
     unsafe {
-        let _ = MoveFileExW(w.as_ptr(), null(), MOVEFILE_DELAY_UNTIL_REBOOT);
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, null(), null());
     }
 }
 

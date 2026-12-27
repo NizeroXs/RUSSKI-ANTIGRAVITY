@@ -3,12 +3,19 @@
         return ''
     }
     $info = (Get-Item -LiteralPath (Join-Path $dir 'Antigravity.exe')).VersionInfo
+    if ($info.ProductPrivatePart -ne 0) {
+        return '{0}.{1}.{2}.{3}' -f $info.ProductMajorPart, $info.ProductMinorPart, $info.ProductBuildPart, $info.ProductPrivatePart
+    }
     return '{0}.{1}.{2}' -f $info.ProductMajorPart, $info.ProductMinorPart, $info.ProductBuildPart
 }
 
 function Get-SiblingPatcherDir([string]$dir) {
     if ([string]::IsNullOrWhiteSpace($dir)) { return '' }
-    $clean = [IO.Path]::GetFullPath($dir).TrimEnd('\')
+    $full = [IO.Path]::GetFullPath($dir)
+    if ($full -match '^[A-Za-z]:\\$') {
+        return (Join-Path $full 'RusskiAuto')
+    }
+    $clean = $full.TrimEnd('\')
     $parent = Split-Path -Parent $clean
     $name = Split-Path -Leaf $clean
     if ($parent -and $name) {
@@ -62,15 +69,24 @@ function Invoke-RusskiCli([string[]]$CliArgs) {
     }
 }
 
-if ($Action -in @('install', 'restore')) {
+if ($Action -in @('install', 'install-force', 'restore', 'restore-force', 'repair-launch')) {
     if (!(Test-AntigravityDir $AppPath)) {
         throw 'Укажите папку Antigravity с установленным приложением.'
     }
-    $flag = if ($Action -eq 'restore') { '--cli-restore' } else { '--cli-install' }
-    $res = Invoke-RusskiCli @($flag, $AppPath)
+    $cliArgs = switch ($Action) {
+        'repair-launch' { @('--cli-repair-launch', $AppPath) }
+        'restore' { @('--cli-restore', $AppPath) }
+        'restore-force' { @('--cli-restore', $AppPath, '--force-close') }
+        'install-force' { @('--cli-install', $AppPath, '--force-close') }
+        default { @('--cli-install', $AppPath) }
+    }
+    $res = Invoke-RusskiCli $cliArgs
     if ($res.Code -ne 0) {
         $msg = if (-not [string]::IsNullOrWhiteSpace($res.Out)) { $res.Out } else { $res.Err }
         if ([string]::IsNullOrWhiteSpace($msg)) { $msg = "Ошибка выполнения (код $($res.Code))." }
+        if ($res.Code -eq 3) {
+            throw ("__CONFIRM_CLOSE__:" + $msg)
+        }
         throw $msg
     }
     Write-Output $res.Out

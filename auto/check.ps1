@@ -44,7 +44,7 @@ function Finish-Check {
 
 $InstallUiState.Timer.Interval = [TimeSpan]::FromMilliseconds(40)
 $InstallUiState.Timer.Add_Tick({
-    if (!$script:readerProcess.HasExited) { return }
+    if ($null -eq $script:readerProcess -or !$script:readerProcess.HasExited) { return }
     try {
         $result = $script:readerProcess.StandardOutput.ReadToEnd().Trim()
         if ($result -notmatch '^(patched|original|mixed|unknown|error) (\d+) (\d+)$') {
@@ -75,6 +75,14 @@ $InstallUiState.Timer.Add_Tick({
 $InstallBtn.Add_Click({ Start-LiveStatusCheck })
 $RestoreBtn.Add_Click({ Show-ResultModal 'Результат проверки' $script:details $false })
 $ConflictsBtn.Add_Click({ [void](Select-AntigravityFolder) })
+$win.Add_Closing({
+    $InstallUiState.Timer.Stop()
+    if ($null -ne $script:readerProcess) {
+        try { if (-not $script:readerProcess.HasExited) { $script:readerProcess.Kill() } } catch {}
+        try { $script:readerProcess.Dispose() } catch {}
+        $script:readerProcess = $null
+    }
+})
 $win.Add_ContentRendered({
     if ($InstallUiState.WinOpenAnimated) { return }
     $InstallUiState.WinOpenAnimated = $true

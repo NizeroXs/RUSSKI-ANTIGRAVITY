@@ -195,7 +195,9 @@ fn prepare_ui(script: &str) -> String {
     result.push_str(r#"
 trap {
     $message = [Text.Encoding]::UTF8.GetBytes(($_ | Out-String))
-    [Console]::OpenStandardError().Write($message, 0, $message.Length)
+    $stderr = [Console]::OpenStandardError()
+    $stderr.Write($message, 0, $message.Length)
+    $stderr.Flush()
     exit 1
 }
 "#);
@@ -266,12 +268,13 @@ fn main() {
     script.push_str(raw_glass_cs);
     script.push_str("Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase\n");
     script.push_str(&format!(
-        "$csTag='{cs_tag}'\n$glassCacheDir = if ($Action -eq 'conflicts') {{ $PSScriptRoot }} else {{ Get-GlassCacheDir $targetDir }}\n"
+        "$csTag='{cs_tag}'\n$glassCacheDir = Get-GlassCacheDir $targetDir\n"
     ));
     script.push_str(section("$glassDllPath =", "# Render refractive"));
     script.push_str(r#"
 if ($Action -eq 'conflicts') {
-    & (Join-Path $PSScriptRoot 'Conflicts.ps1') -AppPath $targetDir -EngineDll $glassDllPath -Bundled
+    $cDir = Get-GlassCacheDir $targetDir
+    & (Join-Path $PSScriptRoot 'Conflicts.ps1') -AppPath $targetDir -EngineDll $glassDllPath -CacheDir $cDir -Bundled
     return
 }
 "#);
@@ -296,11 +299,11 @@ if ($Action -eq 'conflicts') {
         ("Поиск прошлых установленных патчеров на Antigravity", "Найти и удалить следы старых патчеров"),
         (
             "Text=\"Установить\"",
-            "Text=\"Установить и включить автопатч\"",
+            "Text=\"Установить автозапуск\"",
         ),
         (
             "Резервная копия оригиналов сохраняется автоматически",
-            "Файлы лежат рядом с Antigravity в папке «Antigravity Russki»",
+            "Запуск без IFEO • файлы рядом в «Antigravity Russki»",
         ),
         (
             "Foreground=\"#8596AE\" FontSize=\"12\"",
@@ -316,7 +319,35 @@ if ($Action -eq 'conflicts') {
         ),
         (
             "Show-ResultModal 'Не удалось выполнить действие' $errMsg $true",
-            "Show-GitHubErrorModal 'Не удалось выполнить действие' $errMsg",
+            "if ($errMsg.StartsWith('__CONFIRM_CLOSE__:')) { $cleanMsg = $errMsg.Substring(18); $retryAct = if ($w.Mode -eq 'restore') { 'restore-force' } else { 'install-force' }; Set-StatusView '#FF9F0A' 'Antigravity запущен' 'Закройте приложение или подтвердите перезапуск.' 'Ожидание' 'warn' $true; $ui.RefreshAfterModal = $true; Show-ResultModal 'Antigravity сейчас запущен' $cleanMsg $true ({ Start-AutoAction $retryAct }.GetNewClosure()) 'Закрыть и продолжить' 'Отмена' } else { Show-GitHubErrorModal 'Не удалось выполнить действие' $errMsg }",
+        ),
+        (
+            "    $ui.ResultOnYes = $null\n    $needRefresh = $ui.RefreshAfterModal",
+            "    $ui.ResultOnYes = $null\n    $ui.ResultOnNo = $null\n    $needRefresh = $ui.RefreshAfterModal",
+        ),
+        (
+            "function Show-ResultModal([string]$Title, [string]$Message, [bool]$IsError = $false, [scriptblock]$OnYes = $null, [string]$YesText = 'Открыть и удалить', [string]$NoText = 'Позже') {",
+            "function Show-ResultModal([string]$Title, [string]$Message, [bool]$IsError = $false, [scriptblock]$OnYes = $null, [string]$YesText = 'Открыть и удалить', [string]$NoText = 'Позже', [scriptblock]$OnNo = $null) {",
+        ),
+        (
+            "    $ui.ResultOnYes = $OnYes\n    if ($null -ne $OnYes) {",
+            "    $ui.ResultOnYes = $OnYes\n    $ui.ResultOnNo = $OnNo\n    if ($null -ne $OnYes) {",
+        ),
+        (
+            "$ResultYesBtn.Add_Click(({\n    $ui = $InstallUiState\n    $cb = $ui.ResultOnYes\n    Hide-ResultModal\n    if ($null -ne $cb) { & $cb }\n}).GetNewClosure())",
+            "$ResultYesBtn.Add_Click(({\n    $ui = $InstallUiState\n    $cb = $ui.ResultOnYes\n    $ui.RefreshAfterModal = $false\n    Hide-ResultModal\n    if ($null -ne $cb) { & $cb }\n}).GetNewClosure())",
+        ),
+        (
+            "$ResultNoBtn.Add_Click(({ Hide-ResultModal }).GetNewClosure())",
+            "$ResultNoBtn.Add_Click(({ $ui = $InstallUiState; $cb = $ui.ResultOnNo; Hide-ResultModal; if ($null -ne $cb) { & $cb } }).GetNewClosure())",
+        ),
+        (
+            "    foreach ($t in @($ui.StatusTimer, $ui.ConflictTimer)) { if ($null -ne $t) { try { $t.Stop() } catch {} } }",
+            "    if (Get-Command Stop-StatusProbe -ErrorAction SilentlyContinue) { Stop-StatusProbe }\n    foreach ($t in @($ui.StatusTimer, $ui.ConflictTimer)) { if ($null -ne $t) { try { $t.Stop() } catch {} } }",
+        ),
+        (
+            "Text=\"Позже\" Foreground=\"#F2F8FF\" FontSize=\"14\"",
+            "Text=\"Позже\" Foreground=\"#F2F8FF\" FontSize=\"13\"",
         ),
         (
             "MaxHeight=\"34\"",
@@ -324,11 +355,11 @@ if ($Action -eq 'conflicts') {
         ),
         (
             "MaxWidth=\"414\" Margin=\"32,10,32,82\"",
-            "MaxWidth=\"420\" Margin=\"30,8,30,74\"",
+            "MaxWidth=\"424\" Margin=\"28,6,28,72\"",
         ),
         (
             "FontSize=\"13\" LineHeight=\"19\" TextWrapping=\"Wrap\" TextAlignment=\"Center\"\n                                       MaxHeight=\"82\" TextTrimming=\"CharacterEllipsis\"",
-            "FontSize=\"12.2\" LineHeight=\"16.5\" TextWrapping=\"Wrap\" TextAlignment=\"Center\"\n                                       MaxHeight=\"100\" TextTrimming=\"CharacterEllipsis\"",
+            "FontSize=\"12\" LineHeight=\"16\" TextWrapping=\"Wrap\" TextAlignment=\"Center\"\n                                       MaxHeight=\"104\" TextTrimming=\"CharacterEllipsis\"",
         ),
     ] {
         assert!(script.contains(old), "Installer template changed: {old}");
@@ -344,8 +375,7 @@ if ($Action -eq 'conflicts') {
 
     // Keep the scanner separate so its modal window has its own script scope.
     let conflicts = read_fragment("../installer/Conflicts.ps1");
-    let conflicts = minify_embedded_ps(&format!("\u{feff}{conflicts}"));
-    assert_eq!(conflicts.matches('\u{feff}').count(), 1);
+    let conflicts = prepare_ui(&format!("\u{feff}{conflicts}"));
     fs::write(output.join("conflicts.ps1.xh"), compress_xpress_huff(conflicts.as_bytes())).unwrap();
     fs::write(output.join("conflicts.ps1.len"), conflicts.len().to_string()).unwrap();
 

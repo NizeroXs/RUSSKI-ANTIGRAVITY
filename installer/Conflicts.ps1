@@ -4,6 +4,7 @@
     [switch]$Bundled,
     [string]$AppPath,
     [string]$EngineDll,
+    [string]$CacheDir = '',
     $OwnerWindow = $null
 )
 # Optional legacy Antigravity mod / DNS-patch detector. Changes nothing without explicit user confirmation.
@@ -263,10 +264,10 @@ function Invoke-ConflictScan([string]$TargetAppPath, [bool]$AdminFlag, [string[]
         if (Test-Path -LiteralPath $HostsPath -PathType Leaf) {
             $bytes = [IO.File]::ReadAllBytes($HostsPath)
             $text = [Text.Encoding]::GetEncoding(28591).GetString($bytes)
-            $matches = [regex]::Matches($text, $HostsBlockPattern)
-            if ($matches.Count -eq 1) {
+            $hostsMatches = [regex]::Matches($text, $HostsBlockPattern)
+            if ($hostsMatches.Count -eq 1) {
                 & $addCand 'hosts' 'hosts' 'Отмеченный блок ANTIGRAVITY-BYPASS-RUSSIA в hosts' (Get-FileSha256 $HostsPath) $true
-            } elseif ($matches.Count -gt 1) {
+            } elseif ($hostsMatches.Count -gt 1) {
                 [void]$scanWarnings.Add('Найдено несколько блоков ANTIGRAVITY-BYPASS-RUSSIA в hosts. Автоматическое изменение отключено.')
             }
         }
@@ -333,7 +334,13 @@ if ($ReadOnly) {
 }
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
-$glassCacheDir = Join-Path $env:LOCALAPPDATA 'Antigravity-RU-Patcher\cache'
+if (-not [string]::IsNullOrWhiteSpace($CacheDir)) {
+    $glassCacheDir = $CacheDir
+} elseif ($Bundled) {
+    $glassCacheDir = Join-Path $env:TEMP 'RusskiAuto-Cache'
+} else {
+    $glassCacheDir = Join-Path $env:LOCALAPPDATA 'Antigravity-RU-Patcher\cache'
+}
 $loadedDllPath = ''
 $glassLoaded = $false
 $testLoaded = {
@@ -720,8 +727,8 @@ $statusDotColor = '#64D2FF'
                                        FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center"
                                        TextAlignment="Center"/>
                             <TextBlock x:Name="ResultMessageText" Text=""
-                                       Foreground="#E2F0FC" FontSize="13" LineHeight="19" TextWrapping="Wrap" TextAlignment="Center"
-                                       MaxHeight="94" TextTrimming="CharacterEllipsis"
+                                       Foreground="#E2F0FC" FontSize="12.2" LineHeight="16.5" TextWrapping="Wrap" TextAlignment="Center"
+                                       MaxHeight="106" TextTrimming="CharacterEllipsis"
                                        Margin="0,8,0,0"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,24" ClipToBounds="False">
@@ -758,7 +765,11 @@ try {
         $icoCand = Join-Path (Split-Path -Parent $PSScriptRoot) 'assets\installer.ico'
     }
     if (Test-Path -LiteralPath $icoCand -PathType Leaf) {
-        $win.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([Uri]$icoCand)
+        $fsIco = [IO.File]::OpenRead($icoCand)
+        try {
+            $icons = [System.Windows.Media.Imaging.IconBitmapDecoder]::Create($fsIco, [System.Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat, [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad)
+            $win.Icon = $icons.Frames | Sort-Object PixelWidth | Select-Object -Last 1
+        } finally { $fsIco.Dispose() }
     }
 } catch {}
 
@@ -1033,7 +1044,16 @@ $SelectAllBtn.Add_Click({
 $ElevateBtn.Add_Click({
     try {
         if ($Bundled) {
-            Start-Process -FilePath $env:RUSSKI_SOURCE -ArgumentList '--conflicts' -Verb RunAs -ErrorAction Stop
+            $argStr = '--conflicts'
+            if (-not [string]::IsNullOrWhiteSpace($AppPath)) {
+                $trimApp = $AppPath.Trim()
+                if ($trimApp -notmatch '^[A-Za-z]:\\$') { $trimApp = $trimApp.TrimEnd('\') }
+                if (-not [string]::IsNullOrWhiteSpace($trimApp)) {
+                    $esc = ($trimApp -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1'
+                    $argStr = '--conflicts "' + $esc + '"'
+                }
+            }
+            Start-Process -FilePath $env:RUSSKI_SOURCE -ArgumentList $argStr -Verb RunAs -ErrorAction Stop
             [LiquidWaterManager]::AnimateWindowClose($WinGlassShell, $win)
             return
         }
