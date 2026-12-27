@@ -1,32 +1,7 @@
 use std::{env, fs, path::PathBuf, process::Command};
 
-#[link(name = "ntdll")]
-unsafe extern "system" {
-    fn RtlGetCompressionWorkSpaceSize(
-        compression_format_and_engine: u16,
-        compress_buffer_work_space_size: *mut u32,
-        compress_fragment_work_space_size: *mut u32,
-    ) -> i32;
-    fn RtlCompressBuffer(
-        compression_format_and_engine: u16,
-        uncompressed_buffer: *const u8,
-        uncompressed_buffer_size: u32,
-        compressed_buffer: *mut u8,
-        compressed_buffer_size: u32,
-        uncompressed_chunk_size: u32,
-        final_compressed_size: *mut u32,
-        work_space: *mut u8,
-    ) -> i32;
-    fn RtlDecompressBufferEx(
-        compression_format: u16,
-        uncompressed_buffer: *mut u8,
-        uncompressed_buffer_size: u32,
-        compressed_buffer: *const u8,
-        compressed_buffer_size: u32,
-        final_uncompressed_size: *mut u32,
-        work_space: *mut u8,
-    ) -> i32;
-}
+#[path = "src/resources.rs"]
+mod resources;
 
 #[link(name = "bcrypt")]
 unsafe extern "system" {
@@ -72,48 +47,29 @@ fn sha256_tag16(input: &[u8]) -> String {
     digest[..8].iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn compress_xpress_huff(input: &[u8]) -> Vec<u8> {
-    const FORMAT_AND_ENGINE: u16 = 0x0104; // COMPRESSION_FORMAT_XPRESS_HUFF | COMPRESSION_ENGINE_MAXIMUM
+fn compress_lzms(input: &[u8]) -> Vec<u8> {
+    use std::ptr;
+    use windows_sys::Win32::Storage::Compression::{
+        COMPRESS_ALGORITHM_LZMS, CloseCompressor, Compress, CreateCompressor,
+    };
+    let mut handle = ptr::null_mut();
+    let mut size = 0;
+    let mut output = Vec::<u8>::new();
+    // Buffer mode: query the required capacity before allocating the destination.
     unsafe {
-        let mut ws_buf_sz = 0u32;
-        let mut ws_frag_sz = 0u32;
-        assert_eq!(
-            RtlGetCompressionWorkSpaceSize(FORMAT_AND_ENGINE, &mut ws_buf_sz, &mut ws_frag_sz),
-            0
+        assert_ne!(CreateCompressor(COMPRESS_ALGORITHM_LZMS, ptr::null(), &mut handle), 0);
+        Compress(handle, input.as_ptr().cast(), input.len(), ptr::null_mut(), 0, &mut size);
+        output.resize(size, 0);
+        let ok = Compress(
+            handle, input.as_ptr().cast(), input.len(),
+            output.as_mut_ptr().cast(), output.len(), &mut size,
         );
-        let mut workspace = vec![0u8; ws_buf_sz as usize];
-        let mut out = vec![0u8; input.len() + input.len() / 8 + 1024];
-        let mut final_sz = 0u32;
-        let status = RtlCompressBuffer(
-            FORMAT_AND_ENGINE,
-            input.as_ptr(),
-            input.len() as u32,
-            out.as_mut_ptr(),
-            out.len() as u32,
-            4096,
-            &mut final_sz,
-            workspace.as_mut_ptr(),
-        );
-        assert_eq!(status, 0, "RtlCompressBuffer XPRESS_HUFF failed: {status:#x}");
-        out.truncate(final_sz as usize);
-
-        let mut d_ws = vec![0u8; ws_frag_sz as usize];
-        let mut verify = vec![0u8; input.len()];
-        let mut verify_sz = 0u32;
-        let d_status = RtlDecompressBufferEx(
-            4,
-            verify.as_mut_ptr(),
-            verify.len() as u32,
-            out.as_ptr(),
-            out.len() as u32,
-            &mut verify_sz,
-            d_ws.as_mut_ptr(),
-        );
-        assert_eq!(d_status, 0, "XPRESS_HUFF round-trip verify failed");
-        assert_eq!(verify_sz as usize, input.len());
-        assert_eq!(verify, input);
-        out
+        CloseCompressor(handle);
+        assert_ne!(ok, 0, "LZMS compression failed");
     }
+    output.truncate(size);
+    assert_eq!(resources::unpack(&output, input.len()).unwrap(), input);
+    output
 }
 
 /// Safely strip full-line comments, leading indentation, and blank lines inside the C# block and PS1.
@@ -210,12 +166,18 @@ fn main() {
         "../installer/Install.ps1",
         "../installer/Conflicts.ps1",
         "../assets/installer.ico",
+        "ShellLink.cs",
+        "src/resources.rs",
         "engine.ps1",
         "view.ps1",
         "check.ps1",
     ] {
         println!("cargo:rerun-if-changed={name}");
     }
+    let shell_link = read_fragment("ShellLink.cs");
+    fs::write(output.join("ShellLink.cs.lzms"), compress_lzms(shell_link.as_bytes())).unwrap();
+    fs::write(output.join("ShellLink.cs.len"), shell_link.len().to_string()).unwrap();
+
     let source = read_fragment("../installer/Install.ps1");
     let section = |from: &str, to: &str| {
         let start = source
@@ -279,7 +241,7 @@ if ($Action -eq 'conflicts') {
 }
 "#);
     script.push_str(section("# Render refractive", "$subHintText ="));
-    script.push_str("$subHintText = 'Автоматический патч региона'\n");
+    script.push_str("$subHintText = 'Автопатчер для Antigravity'\n");
     script.push_str(section("$winTitle =", "function Apply-StatusResult"));
     script.push_str(section(
         "function Select-AntigravityFolder",
@@ -299,11 +261,11 @@ if ($Action -eq 'conflicts') {
         ("Поиск прошлых установленных патчеров на Antigravity", "Найти и удалить следы старых патчеров"),
         (
             "Text=\"Установить\"",
-            "Text=\"Установить автозапуск\"",
+            "Text=\"Установить патчер\"",
         ),
         (
-            "Резервная копия оригиналов сохраняется автоматически",
-            "Запуск без IFEO • файлы рядом в «Antigravity Russki»",
+            "Text=\"Резервная копия оригиналов сохраняется автоматически\"",
+            "x:Name=\"PatcherLocation\" TextTrimming=\"CharacterEllipsis\" Text=\"Папка патчера находится рядом с папкой Antigravity\"",
         ),
         (
             "Foreground=\"#8596AE\" FontSize=\"12\"",
@@ -370,13 +332,13 @@ if ($Action -eq 'conflicts') {
 
     let script_min = prepare_ui(&script);
     let script_bytes = script_min.as_bytes();
-    fs::write(output.join("auto.ps1.xh"), compress_xpress_huff(script_bytes)).unwrap();
+    fs::write(output.join("auto.ps1.lzms"), compress_lzms(script_bytes)).unwrap();
     fs::write(output.join("auto.ps1.len"), script_bytes.len().to_string()).unwrap();
 
     // Keep the scanner separate so its modal window has its own script scope.
     let conflicts = read_fragment("../installer/Conflicts.ps1");
     let conflicts = prepare_ui(&format!("\u{feff}{conflicts}"));
-    fs::write(output.join("conflicts.ps1.xh"), compress_xpress_huff(conflicts.as_bytes())).unwrap();
+    fs::write(output.join("conflicts.ps1.lzms"), compress_lzms(conflicts.as_bytes())).unwrap();
     fs::write(output.join("conflicts.ps1.len"), conflicts.len().to_string()).unwrap();
 
     let slim_glass_cs = strip_dead_conflicts_cs(raw_glass_cs.to_owned());
@@ -463,7 +425,7 @@ if ($Action -eq 'conflicts') {
     }
     let check_min = prepare_ui(&check);
     let check_bytes = check_min.as_bytes();
-    fs::write(output.join("check.ps1.xh"), compress_xpress_huff(check_bytes)).unwrap();
+    fs::write(output.join("check.ps1.lzms"), compress_lzms(check_bytes)).unwrap();
     fs::write(output.join("check.ps1.len"), check_bytes.len().to_string()).unwrap();
 
     let rc = output.join("icon.rc");

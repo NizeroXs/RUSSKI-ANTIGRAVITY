@@ -1393,8 +1393,48 @@ public static class LiquidWaterManager {
     private static long _lastTicks = 0;
     private static TimeSpan _lastRenderTime = TimeSpan.MinValue;
 
+    private static bool _dragging;
+
+    // Keep WPF's native move loop. Avoid running PowerShell or simulating
+    // ripples while the compositor is moving the transparent window.
+    public static void EnableDrag(FrameworkElement surface) {
+        surface.MouseLeftButtonDown += StartDrag;
+    }
+
+    private static void StartDrag(object sender, MouseButtonEventArgs e) {
+        if (_dragging || e.Handled || e.ButtonState != MouseButtonState.Pressed) return;
+        var surface = (FrameworkElement)sender;
+        var node = e.OriginalSource as DependencyObject;
+        while (node != null && node != surface) {
+            if (node is System.Windows.Controls.Primitives.ButtonBase ||
+                node is System.Windows.Controls.Primitives.TextBoxBase ||
+                node is System.Windows.Controls.Primitives.ScrollBar ||
+                node is ScrollViewer) return;
+            node = node is Visual || node is System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
+        }
+        var win = Window.GetWindow(surface);
+        if (node == null || win == null || Mouse.LeftButton != MouseButtonState.Pressed) return;
+        _dragging = true;
+        if (_hooked) {
+            CompositionTarget.Rendering -= OnRendering;
+            _hooked = false;
+        }
+        try {
+            win.DragMove();
+            e.Handled = true;
+        } catch (InvalidOperationException) {
+            // The mouse can be released before the native move begins.
+        } finally {
+            _dragging = false;
+            for (int i = 0; i < _sessions.Count; i++) {
+                if (_sessions[i].IsActive) { EnsureRunning(); break; }
+            }
+        }
+    }
+
     public static void EnsureRunning() {
-        if (_hooked) return;
+        if (_hooked || _dragging) return;
         _hooked = true;
         _lastTicks = Stopwatch.GetTimestamp();
         _lastRenderTime = TimeSpan.MinValue;
@@ -2842,34 +2882,7 @@ $VpnWebBtn.Add_Click({
     try { Start-Process 'https://magnit.help/paa8d022b' } catch {}
 })
 
-function Test-InteractiveAncestor($node) {
-    $cur = $node
-    while ($null -ne $cur) {
-        if ($cur -is [System.Windows.Controls.Primitives.ButtonBase] -or
-            $cur -is [System.Windows.Controls.Primitives.TextBoxBase]) {
-            return $true
-        }
-        if ($cur -is [System.Windows.Media.Visual] -or $cur -is [System.Windows.Media.Media3D.Visual3D]) {
-            $cur = [System.Windows.Media.VisualTreeHelper]::GetParent($cur)
-        } elseif ($cur -is [System.Windows.DependencyObject]) {
-            $cur = [System.Windows.LogicalTreeHelper]::GetParent($cur)
-        } else {
-            break
-        }
-    }
-    return $false
-}
-
-$DragSurface.Add_MouseLeftButtonDown(({
-    $ui = $InstallUiState
-    if ($_.Handled -or
-        $_.ChangedButton -ne [System.Windows.Input.MouseButton]::Left -or
-        $_.ButtonState -ne [System.Windows.Input.MouseButtonState]::Pressed) {
-        return
-    }
-    if (Test-InteractiveAncestor $_.OriginalSource) { return }
-    try { $ui.Win.DragMove() } catch {}
-}).GetNewClosure())
+[LiquidWaterManager]::EnableDrag($DragSurface)
 $CloseBtn.Add_Click(({
     $ui = $InstallUiState
     if ($null -ne $ui.Worker -or $ui.IsClosing) { return }

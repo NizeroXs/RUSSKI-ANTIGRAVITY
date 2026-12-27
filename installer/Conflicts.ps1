@@ -348,6 +348,7 @@ $testLoaded = {
             ($null -ne ([LiquidGlassRenderer].GetField('PillBleed'))) -and
             ($null -ne ([LiquidGlassRenderer].GetField('LensRevision'))) -and
             ($null -ne ([LiquidGlassRenderer].GetMethod('LoadOrRenderConflictsTextures'))) -and
+            ($null -ne ([LiquidWaterManager].GetMethod('EnableDrag'))) -and
             ($null -ne ([LiquidWaterManager].GetMethod('AnimateWindowClose'))) -and
             ($null -ne ([LiquidWaterManager].GetMethod('DisposeWorkerAsync'))))
 }
@@ -987,29 +988,7 @@ $ResultYesBtn.Add_Click({
     if ($null -ne $cb) { & $cb }
 })
 
-function Test-InteractiveNode($node) {
-    $cur = $node
-    while ($null -ne $cur) {
-        if ($cur -is [System.Windows.Controls.Primitives.ButtonBase] -or
-            $cur -is [System.Windows.Controls.ScrollViewer] -or
-            $cur -is [System.Windows.Controls.Primitives.ScrollBar]) {
-            return $true
-        }
-        if ($cur -is [System.Windows.Media.Visual] -or $cur -is [System.Windows.Media.Media3D.Visual3D]) {
-            $cur = [System.Windows.Media.VisualTreeHelper]::GetParent($cur)
-        } elseif ($cur -is [System.Windows.DependencyObject]) {
-            $cur = [System.Windows.LogicalTreeHelper]::GetParent($cur)
-        } else {
-            break
-        }
-    }
-    return $false
-}
-$DragSurface.Add_MouseLeftButtonDown({
-    if ($_.Handled -or $_.ChangedButton -ne [System.Windows.Input.MouseButton]::Left -or $_.ButtonState -ne [System.Windows.Input.MouseButtonState]::Pressed) { return }
-    if (Test-InteractiveNode $_.OriginalSource) { return }
-    try { $win.DragMove() } catch {}
-})
+[LiquidWaterManager]::EnableDrag($DragSurface)
 $WinCloseBtn.Add_Click({ [LiquidWaterManager]::AnimateWindowClose($WinGlassShell, $win) })
 $CloseFootBtn.Add_Click({ [LiquidWaterManager]::AnimateWindowClose($WinGlassShell, $win) })
 $win.Add_Closing({

@@ -7,15 +7,11 @@ use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
-const CHECK_PS1_XH: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/check.ps1.xh"));
-const CHECK_PS1_LEN_STR: &str = include_str!(concat!(env!("OUT_DIR"), "/check.ps1.len"));
+const CHECK_PS1_LZMS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/check.ps1.lzms"));
+const CHECK_PS1_LEN: usize = include!(concat!(env!("OUT_DIR"), "/check.ps1.len"));
 
 fn show_window() -> io::Result<()> {
-    let expected_len: usize = CHECK_PS1_LEN_STR
-        .trim()
-        .parse()
-        .map_err(|_| io::Error::other("Повреждён размер встроенного интерфейса."))?;
-    let script_bytes = win::xpress_huff_decompress(CHECK_PS1_XH, expected_len)?;
+    let script_bytes = russki_auto::resources::unpack(CHECK_PS1_LZMS, CHECK_PS1_LEN)?;
 
     let temp = win::TempDirGuard::new("RusskiCheck-")?;
     let script = temp.path().join("check.ps1");

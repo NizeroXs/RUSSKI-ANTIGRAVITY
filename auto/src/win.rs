@@ -35,24 +35,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_CLOSE,
 };
 
-#[link(name = "ntdll")]
-unsafe extern "system" {
-    fn RtlGetCompressionWorkSpaceSize(
-        compression_format_and_engine: u16,
-        compress_buffer_work_space_size: *mut u32,
-        compress_fragment_work_space_size: *mut u32,
-    ) -> i32;
-    fn RtlDecompressBufferEx(
-        compression_format: u16,
-        uncompressed_buffer: *mut u8,
-        uncompressed_buffer_size: u32,
-        compressed_buffer: *const u8,
-        compressed_buffer_size: u32,
-        final_uncompressed_size: *mut u32,
-        work_space: *mut u8,
-    ) -> i32;
-}
-
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn CompareStringOrdinal(
@@ -808,40 +790,6 @@ pub fn stop_processes_in_dir(app_dir: &Path) -> io::Result<()> {
         ));
     }
     Ok(())
-}
-
-/// Decompress XPRESS_HUFF buffer using Windows 8+ `ntdll.dll!RtlDecompressBufferEx`.
-pub fn xpress_huff_decompress(compressed: &[u8], expected_len: usize) -> io::Result<Vec<u8>> {
-    const FORMAT_AND_ENGINE: u16 = 0x0104; // COMPRESSION_FORMAT_XPRESS_HUFF | COMPRESSION_ENGINE_MAXIMUM
-    if expected_len == 0 {
-        return Ok(Vec::new());
-    }
-    let mut ws_buf_sz = 0u32;
-    let mut ws_frag_sz = 0u32;
-    let ws_status = unsafe {
-        RtlGetCompressionWorkSpaceSize(FORMAT_AND_ENGINE, &mut ws_buf_sz, &mut ws_frag_sz)
-    };
-    if ws_status != 0 {
-        return Err(io::Error::other("Ошибка инициализации распаковщика Windows."));
-    }
-    let mut workspace = vec![0u8; ws_frag_sz as usize];
-    let mut out = vec![0u8; expected_len];
-    let mut final_size = 0u32;
-    let status = unsafe {
-        RtlDecompressBufferEx(
-            4, // COMPRESSION_FORMAT_XPRESS_HUFF
-            out.as_mut_ptr(),
-            out.len() as u32,
-            compressed.as_ptr(),
-            compressed.len() as u32,
-            &mut final_size,
-            workspace.as_mut_ptr(),
-        )
-    };
-    if status != 0 || final_size as usize != expected_len {
-        return Err(io::Error::other("Ошибка распаковки встроенного интерфейса."));
-    }
-    Ok(out)
 }
 
 pub fn is_elevated() -> bool {

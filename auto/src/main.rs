@@ -9,10 +9,10 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const AUTO_PS1_XH: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/auto.ps1.xh"));
-const AUTO_PS1_LEN_STR: &str = include_str!(concat!(env!("OUT_DIR"), "/auto.ps1.len"));
-const CONFLICTS_XH: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/conflicts.ps1.xh"));
-const CONFLICTS_LEN: &str = include_str!(concat!(env!("OUT_DIR"), "/conflicts.ps1.len"));
+const AUTO_PS1_LZMS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/auto.ps1.lzms"));
+const AUTO_PS1_LEN: usize = include!(concat!(env!("OUT_DIR"), "/auto.ps1.len"));
+const CONFLICTS_LZMS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/conflicts.ps1.lzms"));
+const CONFLICTS_LEN: usize = include!(concat!(env!("OUT_DIR"), "/conflicts.ps1.len"));
 const LOCK_TIMEOUT_MS: u32 = 15_000;
 const LAUNCH_LOCK_TIMEOUT_MS: u32 = 2_000;
 const EXIT_RUNNING_CONFIRM: i32 = 3;
@@ -29,20 +29,12 @@ fn lock_name_for(app_dir: &Path) -> String {
 }
 
 fn run_ui(action: &str, app: &Path, error_message: Option<&str>) -> io::Result<()> {
-    let expected_len: usize = AUTO_PS1_LEN_STR
-        .trim()
-        .parse()
-        .map_err(|_| io::Error::other("Повреждён размер встроенного интерфейса."))?;
-    let script_bytes = win::xpress_huff_decompress(AUTO_PS1_XH, expected_len)?;
+    let script_bytes = russki_auto::resources::unpack(AUTO_PS1_LZMS, AUTO_PS1_LEN)?;
 
     let temp = win::TempDirGuard::new("RusskiAuto-")?;
     let script = temp.path().join("auto.ps1");
     fs::write(&script, script_bytes)?;
-    let len = CONFLICTS_LEN
-        .trim()
-        .parse()
-        .map_err(|_| io::Error::other("Повреждён размер модуля поиска старых патчей."))?;
-    let conflicts = win::xpress_huff_decompress(CONFLICTS_XH, len)?;
+    let conflicts = russki_auto::resources::unpack(CONFLICTS_LZMS, CONFLICTS_LEN)?;
     fs::write(temp.path().join("Conflicts.ps1"), conflicts)?;
     let _ = win::extract_self_icon_to(&temp.path().join("installer.ico"));
 
@@ -202,12 +194,12 @@ fn cli_status(dir: &Path) -> Result<String, String> {
                         if parts.is_empty() {
                             format!("Ошибка проверки ярлыков: {short}")
                         } else {
-                            format!("Точки входа: {}. (Предупреждение: {short})", parts.join(", "))
+                            format!("Запуск с проверкой: {}. (Предупреждение: {short})", parts.join(", "))
                         }
                     } else if parts.is_empty() {
                         String::new()
                     } else {
-                        format!("Точки входа: {}.", parts.join(", "))
+                        format!("Запуск с проверкой: {}.", parts.join(", "))
                     }
                 }
             };
@@ -321,8 +313,7 @@ fn cli_install(dir: &Path, force_close: bool) -> Result<String, (i32, String)> {
         "установлен"
     };
     Ok(format!(
-        "Патч {verb} ({}), безопасный автозапуск настроен ({}).{ifeo_note}{admin_note}{warn_note} Файлы в папке «{folder_name}» (без IFEO).",
-        outcome.replacements,
+        "Патч {verb}. Для автоматической проверки запускайте Antigravity через ярлык ({}).{ifeo_note}{admin_note}{warn_note} Папка патчера — «{folder_name}».",
         extras.join(", ")
     ))
 }

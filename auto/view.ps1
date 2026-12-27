@@ -34,11 +34,11 @@ function Start-AutoAction([string]$Mode) {
     $chosen = $ui.PathBox.Text.Trim()
     Set-Busy $true
     $opMsg = switch ($Mode) {
-        'repair-launch' { 'Удаление старого IFEO и восстановление штатного запуска…' }
+        'repair-launch' { 'Восстанавливаем обычный запуск Antigravity…' }
         'restore' { 'Восстановление исходного language_server.exe и запуска…' }
         'restore-force' { 'Закрытие Antigravity и восстановление файлов…' }
-        'install-force' { 'Закрытие Antigravity и установка автозапуска…' }
-        default { 'Проверка файлов и настройка безопасного автозапуска…' }
+        'install-force' { 'Закрываем Antigravity и устанавливаем патчер…' }
+        default { 'Проверяем файлы и настраиваем ярлыки…' }
     }
     Set-StatusView '#64D2FF' 'Выполнение операции…' $opMsg '' 'neutral' $false
     try {
@@ -76,7 +76,7 @@ $script:statusTimer.Add_Tick({
         $code = $proc.ExitCode
         if ($code -ne 0) {
             $script:ifeoDetected = $false
-            $InstallUiState.InstallLabel.Text = 'Установить автозапуск'
+            $InstallUiState.InstallLabel.Text = 'Установить патчер'
             $errTxt = if (-not [string]::IsNullOrWhiteSpace($out)) { $out } elseif (-not [string]::IsNullOrWhiteSpace($err)) { $err } else { 'Не удалось проверить файлы Antigravity.' }
             Set-StatusView '#FF453A' 'Ошибка проверки' $errTxt '' 'warn' $true
             return
@@ -85,48 +85,40 @@ $script:statusTimer.Add_Tick({
         $ver = if ($lines.Count -ge 1 -and $lines[0]) { $lines[0] } else { Get-AppVersion $script:statusDir }
         $wrap = ($lines.Count -ge 2 -and $lines[1] -eq '1')
         $status = if ($lines.Count -ge 3) { $lines[2] } else { 'unknown' }
-        $origCount = if ($lines.Count -ge 4) { $lines[3] } else { '0' }
-        $chgCount = if ($lines.Count -ge 5) { $lines[4] } else { '0' }
         $ifeoFlag = ($lines.Count -ge 6 -and $lines[5] -eq '1')
         $runCount = if ($lines.Count -ge 7) { [int]$lines[6] } else { 0 }
         $detail = if ($lines.Count -ge 8) { ($lines[7..($lines.Count - 1)] -join ' ').Trim() } else { '' }
         $script:ifeoDetected = $ifeoFlag
         $title = "Antigravity $ver"
-        $sibName = Split-Path -Leaf (Get-SiblingPatcherDir $script:statusDir)
-        $runSuffix = if ($runCount -gt 0) { " Работает (процессов: $runCount)." } else { '' }
-
+        $InstallUiState.InstallLabel.Text = if ($wrap) { 'Обновить патчер' } else { 'Установить патчер' }
         if ($ifeoFlag) {
             $InstallUiState.InstallLabel.Text = 'Исправить запуск'
-            Set-StatusView '#FF9F0A' $title "Найден старый перехват IFEO (ломает запуск, exitCode=57). Нажмите «Исправить запуск» — патч и чаты сохранятся." 'Нужен ремонт' 'warn' $true
+            Set-StatusView '#FF9F0A' $title 'Старый перехват мешает запуску Antigravity. Нажмите «Исправить запуск». Патч и чаты сохранятся.' 'Нужен ремонт' 'warn' $true
+        } elseif ($status -in @('patched', 'original') -and $detail -match 'Ошибка проверки ярлыков|Предупреждение') {
+            Set-StatusView '#FF9F0A' $title $detail 'Проверьте ярлыки' 'warn' $true
         } elseif ($status -eq 'patched' -and $wrap) {
-            $InstallUiState.InstallLabel.Text = 'Обновить автозапуск'
-            $info = if ($detail) { "$detail$runSuffix" } else { "Файлы в «$sibName» (без IFEO).$runSuffix" }
-            Set-StatusView '#30D158' $title "Патч активен ($chgCount). $info" 'Автозапуск включён' 'ok' $false
+            Set-StatusView '#30D158' $title 'После обновления Antigravity патч применится автоматически при запуске через ярлык.' 'Патч активен' 'ok' $false
+            if ($detail) { $InstallBtn.ToolTip = $detail }
         } elseif ($status -eq 'original' -and $wrap) {
-            $InstallUiState.InstallLabel.Text = 'Пропатчить сейчас'
-            Set-StatusView '#64D2FF' $title "Безопасный автозапуск активен ($sibName). Фрагментов для патча: $origCount.$runSuffix" 'Автозапуск включён' 'neutral' $false
+            $msg = if ($runCount -gt 0) { 'Закройте Antigravity и откройте через ярлык, чтобы применить патч.' } else { 'Откройте Antigravity через ярлык, чтобы применить патч.' }
+            Set-StatusView '#64D2FF' $title $msg 'Патчер установлен' 'neutral' $false
         } elseif ($status -eq 'patched') {
-            $InstallUiState.InstallLabel.Text = 'Установить автозапуск'
-            Set-StatusView '#64D2FF' $title "Патч уже установлен ($chgCount). Можно включить автозапуск через ярлыки (без IFEO).$runSuffix" 'Без автозапуска' 'neutral' $false
+            Set-StatusView '#64D2FF' $title 'Патч уже действует. Установите патчер, чтобы он восстанавливал патч после обновлений.' 'Патч активен' 'neutral' $false
         } elseif ($status -eq 'original') {
-            $InstallUiState.InstallLabel.Text = 'Установить автозапуск'
-            Set-StatusView '#64D2FF' $title "Готово к установке (фрагментов: $origCount). Запуск без IFEO.$runSuffix" '' 'neutral' $false
+            Set-StatusView '#64D2FF' $title 'После обновления откройте Antigravity через ярлык. Патчер сам восстановит патч.' 'Готов к установке' 'neutral' $false
         } elseif ($status -eq 'mixed') {
-            $InstallUiState.InstallLabel.Text = 'Установить автозапуск'
             $msg = if (-not [string]::IsNullOrWhiteSpace($detail)) { $detail } else { 'Обнаружен частичный патч language_server.exe.' }
             Set-StatusView '#FF9F0A' $title $msg 'Частичный патч' 'warn' $true
         } elseif ($status -eq 'error') {
-            $InstallUiState.InstallLabel.Text = 'Установить автозапуск'
             $msg = if (-not [string]::IsNullOrWhiteSpace($detail)) { $detail } else { 'Ошибка чтения language_server.exe.' }
             Set-StatusView '#FF453A' $title $msg 'Ошибка чтения' 'warn' $true
         } else {
-            $InstallUiState.InstallLabel.Text = 'Установить автозапуск'
             $msg = if (-not [string]::IsNullOrWhiteSpace($detail)) { $detail } else { 'Не удалось распознать структуру language_server.exe.' }
             Set-StatusView '#FF9F0A' $title $msg 'Требуется обновление' 'warn' $true
         }
     } catch {
         $script:ifeoDetected = $false
-        $InstallUiState.InstallLabel.Text = 'Установить автозапуск'
+        $InstallUiState.InstallLabel.Text = 'Установить патчер'
         Set-StatusView '#FF453A' 'Ошибка проверки' $_.Exception.Message '' 'warn' $true
     } finally {
         try { $proc.Dispose() } catch {}
@@ -135,21 +127,24 @@ $script:statusTimer.Add_Tick({
 
 function Start-LiveStatusCheck {
     Stop-StatusProbe
+    $InstallBtn.ToolTip = $null
     $dir = $PathBox.Text.Trim()
     if (!(Test-AntigravityDir $dir)) {
         $script:ifeoDetected = $false
-        $InstallUiState.InstallLabel.Text = 'Установить автозапуск'
+        $InstallUiState.InstallLabel.Text = 'Установить патчер'
         Set-StatusView '#FF9F0A' 'Antigravity не найдена' 'Повторите поиск или проверьте установку приложения.'
         return
     }
     $script:statusDir = $dir
+    $folder = Split-Path -Leaf (Get-SiblingPatcherDir $dir)
+    $win.FindName('PatcherLocation').Text = "Папка патчера «$folder» находится рядом с папкой Antigravity"
     $ver = Get-AppVersion $dir
     Set-StatusView '#64D2FF' "Antigravity $ver" 'Проверка состояния файлов и запуска…' '' 'neutral' $false
     try {
         $p = Start-RusskiCli @('--cli-status', $dir)
         if ($null -eq $p) {
             $script:ifeoDetected = $false
-            $InstallUiState.InstallLabel.Text = 'Установить автозапуск'
+            $InstallUiState.InstallLabel.Text = 'Установить патчер'
             Set-StatusView '#FF453A' 'Ошибка проверки' 'Не удалось запустить процесс проверки.' '' 'warn' $true
             return
         }
@@ -159,7 +154,7 @@ function Start-LiveStatusCheck {
         $script:statusTimer.Start()
     } catch {
         $script:ifeoDetected = $false
-        $InstallUiState.InstallLabel.Text = 'Установить автозапуск'
+        $InstallUiState.InstallLabel.Text = 'Установить патчер'
         Set-StatusView '#FF453A' 'Ошибка проверки' $_.Exception.Message '' 'warn' $true
     }
 }
